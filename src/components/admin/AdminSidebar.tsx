@@ -15,6 +15,7 @@ import {
   Tag,
   Sparkles,
   Inbox,
+  Users,
 } from "lucide-react";
 
 const adminLinks = [
@@ -22,6 +23,7 @@ const adminLinks = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/calendar", label: "Calendar", icon: CalendarRange },
   { href: "/admin/housekeeping", label: "Housekeeping", icon: Sparkles },
+  { href: "/admin/guests", label: "Guests & VIP", icon: Users },
   { href: "/admin/pricing", label: "Pricing & Promos", icon: Tag },
   { href: "/admin/inquiries", label: "Inquiries", icon: Inbox },
   { href: "/admin/reports", label: "Reports", icon: BarChart3 },

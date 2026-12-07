@@ -35,6 +35,7 @@ interface LocalDbSchema {
   availability_waitlist: Array<Record<string, unknown>>;
   gift_vouchers: Array<Record<string, unknown>>;
   gift_voucher_redemptions: Array<Record<string, unknown>>;
+  guest_profiles: Array<Record<string, unknown>>;
 }
 
 type TableName = keyof LocalDbSchema;
@@ -503,6 +504,7 @@ function createInitialDb(): LocalDbSchema {
       },
     ],
     gift_voucher_redemptions: [],
+    guest_profiles: [],
     suite_reviews: [
       {
         id: "77777777-7777-4777-8777-777777777701",
@@ -617,6 +619,7 @@ function readDb(): LocalDbSchema {
       availability_waitlist: parsed.availability_waitlist ?? [],
       gift_vouchers: parsed.gift_vouchers ?? defaults.gift_vouchers,
       gift_voucher_redemptions: parsed.gift_voucher_redemptions ?? [],
+      guest_profiles: parsed.guest_profiles ?? [],
     };
   } catch {
     return createInitialDb();
