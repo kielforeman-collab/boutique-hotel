@@ -134,28 +134,28 @@ function ConfirmationContent() {
   const isConfirmed = booking.status === "confirmed";
 
   return (
-    <main className="min-h-screen bg-slate-50 pt-28 pb-24 px-4">
-      <div className="max-w-2xl mx-auto bg-white rounded-[2.5rem] shadow-xl border border-slate-100 p-8 md:p-12 space-y-8">
+    <main className="min-h-screen bg-surface pt-28 pb-24 px-4">
+      <div className="max-w-2xl mx-auto bg-surface-container-lowest rounded-md border border-outline-variant p-8 md:p-10 space-y-8">
         {/* Status Header */}
         <div className="text-center space-y-4">
           <div
-            className={`mx-auto h-16 w-16 rounded-full flex items-center justify-center ${
+            className={`mx-auto h-14 w-14 rounded-full flex items-center justify-center ${
               isConfirmed
-                ? "bg-emerald-100 text-emerald-600"
-                : "bg-amber-100 text-amber-600"
+                ? "bg-emerald-100 text-emerald-700"
+                : "bg-secondary-container text-secondary"
             }`}
           >
             {isConfirmed ? (
-              <CheckCircle2 className="h-9 w-9" />
+              <CheckCircle2 className="h-8 w-8" />
             ) : (
-              <Clock className="h-9 w-9 animate-pulse" />
+              <Clock className="h-8 w-8 animate-pulse" />
             )}
           </div>
           <div>
-            <p className="text-[10px] font-black uppercase tracking-[0.25em] text-amber-600">
+            <p className="font-label text-label-sm uppercase text-secondary tabular-nums">
               REF: {booking.id.slice(0, 8).toUpperCase()}
             </p>
-            <h1 className="text-3xl font-black text-slate-950 mt-1">
+            <h1 className="font-headline text-display-md-mobile text-on-surface mt-1">
               {isConfirmed
                 ? "Reservation Confirmed"
                 : polling

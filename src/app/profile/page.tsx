@@ -88,28 +88,27 @@ export default async function ProfilePage() {
     user.user_metadata?.full_name || user.user_metadata?.name || "Royal Guest";
 
   return (
-    <main className="min-h-screen bg-[#F8FAFC] pb-24 text-slate-900 selection:bg-amber-100">
-      <div className="min-h-[300px] pb-28 bg-slate-950 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1571896349842-33c89424de2d')] bg-cover bg-center opacity-30 scale-105 blur-[2px]" />
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-slate-950/60 to-slate-950" />
-        <div className="max-w-7xl mx-auto px-6 pt-28 relative z-10">
+    <div className="min-h-screen bg-surface pb-24 text-on-surface selection:bg-secondary-container">
+      <div className="min-h-[280px] pb-28 bg-primary relative overflow-hidden border-b border-outline-variant">
+        <div className="absolute inset-0 bg-gradient-to-b from-primary-container/60 to-primary" />
+        <div className="max-w-7xl mx-auto px-4 md:px-8 pt-28 relative z-10">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-white/60 hover:text-amber-400 transition-all font-bold text-[10px] uppercase tracking-[0.3em] group"
+            className="inline-flex items-center gap-2 text-inverse-primary hover:text-on-primary transition-colors font-label text-label-sm uppercase group"
           >
             <ArrowLeft
               size={14}
-              className="group-hover:-translate-x-1 transition-transform"
+              className="group-hover:-translate-x-0.5 transition-transform"
             />
-            Back to Sanctuary
+            Back to {settings.hotel_name}
           </Link>
-          <h1 className="text-white text-5xl font-black mt-8 tracking-tighter">
-            Your <span className="text-amber-500">Residence.</span>
+          <h1 className="font-headline text-display-md-mobile md:text-display-md text-on-primary mt-5">
+            Your Residence &amp; Stays
           </h1>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-6 -mt-20 relative z-20">
+      <div className="max-w-7xl mx-auto px-4 md:px-8 -mt-20 relative z-20">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
           {/* Guest Card */}
           <div className="lg:col-span-4 space-y-6">
@@ -426,12 +425,12 @@ export default async function ProfilePage() {
                     </p>
                     <Link
                       href="/rooms"
-                      className="group flex items-center gap-3 bg-amber-500 text-white px-10 py-5 rounded-[1.5rem] font-black text-xs uppercase tracking-widest hover:bg-slate-900 transition-all shadow-xl shadow-amber-200 hover:shadow-slate-200"
+                      className="group inline-flex items-center gap-2 bg-primary text-on-primary px-7 py-3 rounded-full font-body text-label-lg hover:bg-primary-container transition-colors"
                     >
                       Explore Suites{" "}
                       <ChevronRight
                         size={16}
-                        className="group-hover:translate-x-1 transition-transform"
+                        className="group-hover:translate-x-0.5 transition-transform"
                       />
                     </Link>
                   </div>
@@ -441,6 +440,6 @@ export default async function ProfilePage() {
           </div>
         </div>
       </div>
-    </main>
+    </div>
   );
 }

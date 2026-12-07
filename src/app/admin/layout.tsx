@@ -6,7 +6,10 @@ export default function AdminLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div
+      data-admin-shell="true"
+      className="flex min-h-screen bg-surface text-on-surface"
+    >
       <AdminSidebar />
 
       <div className="flex-1 min-w-0 md:ml-64">

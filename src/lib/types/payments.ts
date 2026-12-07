@@ -155,12 +155,12 @@ export const DEFAULT_TAX_AND_FEE_ITEMS: TaxAndFeeItem[] = [
 ];
 
 export const DEFAULT_HOTEL_SETTINGS: PublicHotelSettings = {
-  hotel_name: "LuxeStay",
+  hotel_name: "Pender & Silk",
   hotel_tagline:
-    "An intimate boutique sanctuary where timeless luxury meets effortless modern comfort.",
-  contact_phone: "+1 (604) 555-0199",
-  contact_email: "concierge@luxestay.ca",
-  contact_address: "Vancouver, BC, Canada",
+    "A 28-suite heritage sanctuary along East Pender Street in Vancouver’s historic Chinatown.",
+  contact_phone: "+1 604 555 0142",
+  contact_email: "concierge@penderandsilk.ca",
+  contact_address: "142 East Pender St, Vancouver, BC V6A 1T3",
   currency: "CAD",
   timezone: "America/Vancouver",
   checkin_hour: 14,

@@ -209,22 +209,22 @@ function CheckoutPageContent() {
   const todayStr = new Date().toISOString().split("T")[0];
 
   return (
-    <main className="min-h-screen bg-slate-50/50 pt-28 pb-20 text-slate-900">
+    <main className="min-h-screen bg-surface pt-28 pb-20 text-on-surface">
       <div className="max-w-6xl mx-auto px-4 md:px-8">
         {/* Navigation Breadcrumb */}
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-slate-400 mb-8">
-          <Link href="/rooms" className="hover:text-amber-600 transition-colors">
-            Rooms
+        <div className="flex items-center gap-2 font-label text-label-sm uppercase text-on-surface-variant mb-8">
+          <Link href="/rooms" className="hover:text-secondary transition-colors">
+            Suites
           </Link>
           <ChevronRight size={12} />
           <Link
             href={`/rooms/${room.id}`}
-            className="hover:text-amber-600 transition-colors"
+            className="hover:text-secondary transition-colors"
           >
             {room.name}
           </Link>
           <ChevronRight size={12} />
-          <span className="text-slate-900">Checkout</span>
+          <span className="text-primary">Checkout</span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

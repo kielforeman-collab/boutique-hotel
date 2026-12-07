@@ -35,118 +35,114 @@ export default function RoomCard({ room }: { room: RoomCardInput }) {
   const detailHref = `/rooms/${room.slug || room.id}`;
 
   return (
-    <div className="group bg-white rounded-3xl overflow-hidden shadow-lg shadow-zinc-200/40 hover:shadow-2xl hover:shadow-amber-200/30 border border-zinc-100/80 transition-all duration-500 ease-out flex flex-col h-full transform hover:-translate-y-2">
-      {/* Image Section */}
+    <article className="group bg-surface-container-lowest border border-outline-variant hover:border-primary rounded-md overflow-hidden transition-colors duration-150 flex flex-col h-full">
+      {/* Framed Image Section */}
       <Link
         href={detailHref}
-        className="relative h-80 sm:h-72 lg:h-80 w-full overflow-hidden block"
+        className="relative aspect-[4/3] w-full overflow-hidden block bg-surface-container p-1.5"
       >
-        <Image
-          src={room.image_url || "/placeholder-room.jpg"}
-          alt={room.name}
-          fill
-          className="object-cover transition-transform duration-1000 group-hover:scale-110"
-          sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-          priority={false}
-        />
+        <div className="relative h-full w-full overflow-hidden rounded-sm">
+          <Image
+            src={room.image_url || "/placeholder-room.jpg"}
+            alt={room.name}
+            fill
+            className="object-cover transition-transform duration-500 group-hover:scale-105"
+            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+            priority={false}
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-primary/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
 
-        {/* Gradient Overlay on Hover */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-700" />
+          {/* Top Metadata Badges */}
+          <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {room.status === "out_of_service" && (
+                <span className="rounded-sm bg-secondary text-on-secondary px-2.5 py-1 font-label text-[10px] uppercase tracking-wider">
+                  Out of Service
+                </span>
+              )}
+              {room.view_type && (
+                <span className="inline-flex items-center gap-1 rounded-sm bg-primary/85 backdrop-blur-sm px-2.5 py-1 font-label text-[10px] uppercase tracking-wider text-on-primary">
+                  <Compass className="h-3 w-3 text-inverse-primary" />
+                  {room.view_type}
+                </span>
+              )}
+            </div>
 
-        {/* Top Badges: View Type / Status / Photo Count */}
-        <div className="absolute top-4 left-4 right-4 flex items-start justify-between gap-2">
-          <div className="flex flex-wrap gap-1.5">
-            {room.status === "out_of_service" && (
-              <span className="rounded-full bg-amber-600/95 backdrop-blur-md px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white shadow-sm">
-                Out of Service
-              </span>
-            )}
-            {room.view_type && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-black/55 backdrop-blur-md px-3 py-1 text-[10px] font-semibold text-white">
-                <Compass className="h-3 w-3 text-amber-300" />
-                {room.view_type}
+            {photoCount > 1 && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-surface-container-lowest/95 border border-outline-variant px-2 py-0.5 font-label text-[10px] uppercase text-on-surface">
+                <Camera className="h-3 w-3 text-secondary" />
+                {photoCount}
               </span>
             )}
           </div>
 
-          {photoCount > 1 && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/90 backdrop-blur-md px-2.5 py-1 text-[10px] font-bold text-zinc-800 shadow-sm">
-              <Camera className="h-3 w-3 text-amber-700" />
-              {photoCount}
-            </span>
-          )}
-        </div>
-
-        {/* Price Badge + Arrow */}
-        <div className="absolute bottom-5 left-5 right-5 flex justify-between items-center">
-          <div className="bg-white/95 backdrop-blur-md px-5 py-3 rounded-2xl shadow-md border border-amber-100/50">
-            <span className="text-2xl font-extrabold text-amber-700">
-              CA${room.price_per_night}
-            </span>
-            <span className="text-xs font-semibold text-zinc-500 uppercase ml-1.5 tracking-wide">
-              /night
-            </span>
-          </div>
-
-          <div className="bg-amber-600/90 backdrop-blur-md p-3 rounded-full text-white opacity-0 translate-y-6 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-500 shadow-lg">
-            <ArrowUpRight className="h-5 w-5" strokeWidth={2.5} />
+          {/* Nightly Rate Tag */}
+          <div className="absolute bottom-3 left-3">
+            <div className="bg-surface-container-lowest/95 backdrop-blur-sm border border-outline-variant px-3 py-1.5 rounded-sm">
+              <span className="font-headline text-lg text-primary tabular-nums">
+                CA${room.price_per_night}
+              </span>
+              <span className="font-label text-[10px] text-on-surface-variant uppercase ml-1">
+                / night
+              </span>
+            </div>
           </div>
         </div>
       </Link>
 
-      {/* Content Section */}
-      <div className="p-7 lg:p-8 flex flex-col flex-grow">
-        <div className="mb-5">
-          <p className="text-xs font-semibold uppercase tracking-[0.25em] text-amber-600/80 mb-2">
-            {room.category || "Signature Suite"}
+      {/* Editorial Content Section */}
+      <div className="p-6 flex flex-col flex-grow gap-4">
+        <div className="space-y-1.5">
+          <p className="font-label text-label-md text-secondary uppercase">
+            {room.category || "Heritage Suite"}
           </p>
-          <h3 className="text-2xl lg:text-2.5xl font-semibold text-zinc-900 group-hover:text-amber-800 transition-colors duration-300 leading-tight">
-            {room.name}
+          <h3 className="font-headline text-headline-md text-on-surface group-hover:text-primary transition-colors leading-snug">
+            <Link href={detailHref}>{room.name}</Link>
           </h3>
           {room.short_description && (
-            <p className="mt-2.5 text-sm text-zinc-500 line-clamp-2 leading-relaxed">
+            <p className="font-body text-body-sm text-on-surface-variant line-clamp-2 pt-1">
               {room.short_description}
             </p>
           )}
         </div>
 
         {/* Real Suite Specs */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 py-4 border-y border-zinc-100 mb-6">
-          <div className="flex items-center gap-1.5 text-zinc-600">
-            <Users className="h-4 w-4 text-amber-600/80 shrink-0" strokeWidth={2} />
-            <span className="text-xs font-medium">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5 border-y border-outline-variant/80">
+          <div className="flex items-center gap-1.5 text-on-surface-variant">
+            <Users className="h-3.5 w-3.5 text-secondary shrink-0" strokeWidth={1.8} />
+            <span className="font-label text-label-sm uppercase tabular-nums">
               {guestCapacity} {guestCapacity === 1 ? "Guest" : "Guests"}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 text-zinc-600 min-w-0">
+          <div className="flex items-center gap-1.5 text-on-surface-variant min-w-0">
             <BedDouble
-              className="h-4 w-4 text-amber-600/80 shrink-0"
-              strokeWidth={2}
+              className="h-3.5 w-3.5 text-secondary shrink-0"
+              strokeWidth={1.8}
             />
-            <span className="text-xs font-medium truncate">{bedLabel}</span>
+            <span className="font-label text-label-sm uppercase truncate">
+              {bedLabel}
+            </span>
           </div>
-          <div className="flex items-center gap-1.5 text-zinc-600">
+          <div className="flex items-center gap-1.5 text-on-surface-variant">
             <Maximize
-              className="h-4 w-4 text-amber-600/80 shrink-0"
-              strokeWidth={2}
+              className="h-3.5 w-3.5 text-secondary shrink-0"
+              strokeWidth={1.8}
             />
-            <span className="text-xs font-medium">
+            <span className="font-label text-label-sm uppercase tabular-nums">
               {sizeSqft.toLocaleString()} sq ft
             </span>
           </div>
         </div>
 
         {/* CTA Button */}
-        <Link href={detailHref} className="mt-auto">
-          <button
-            type="button"
-            className="w-full bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-800 hover:to-amber-700 text-white py-4 rounded-2xl font-semibold text-sm tracking-wider uppercase transition-all duration-300 shadow-md hover:shadow-lg hover:shadow-amber-300/40 active:scale-[0.98] flex items-center justify-center gap-2 group/btn"
-          >
-            View Suite Experience
-            <ArrowUpRight className="h-4 w-4 group-hover/btn:translate-x-1 transition-transform" />
-          </button>
+        <Link
+          href={detailHref}
+          className="mt-auto inline-flex items-center justify-center gap-2 w-full rounded-full bg-primary hover:bg-primary-container text-on-primary py-2.5 px-5 font-body text-label-lg transition-colors duration-150"
+        >
+          <span>View Suite</span>
+          <ArrowUpRight className="h-4 w-4" />
         </Link>
       </div>
-    </div>
+    </article>
   );
 }

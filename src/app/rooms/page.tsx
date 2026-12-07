@@ -3,9 +3,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Loader2, Sparkles, Home, AlertCircle } from "lucide-react";
-
-// استيراد الخدمات والمكونات
+import { Loader2, Home, AlertCircle, ArrowLeft } from "lucide-react";
 import { getAllRooms } from "@/lib/services/roomService";
 import type { SuiteRecord } from "@/lib/types/rooms";
 import RoomCard from "@/components/rooms/RoomCard";
@@ -22,7 +20,7 @@ export default function AllRoomsPage() {
         const data = await getAllRooms();
         setRooms(data || []);
       } catch (err) {
-        setError("Unable to load our collection at this moment.");
+        setError("Unable to load our suite collection at this moment.");
         console.error("Room Fetching Error:", err);
       } finally {
         setLoading(false);
@@ -35,66 +33,54 @@ export default function AllRoomsPage() {
   if (error) return <ErrorState message={error} />;
 
   return (
-    <main className="min-h-screen bg-white dark:bg-zinc-950 pt-28 sm:pt-32 pb-16 lg:pb-32">
-      {/* Container مرن يتغير عرضه حسب الشاشة */}
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-8 lg:px-12">
-        {/* رأس الصفحة - Responsive Alignment */}
+    <div className="min-h-screen bg-surface text-on-surface pt-28 sm:pt-32 pb-20">
+      <div className="max-w-7xl mx-auto px-4 md:px-8">
         <PageHeader count={rooms.length} />
 
-        {/* عرض المحتوى - تحسين الـ Grid ليكون أكثر مرونة */}
         {rooms.length === 0 ? (
           <EmptyRoomsState />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 sm:gap-8 lg:gap-10">
-            {rooms.map((room, index) => (
-              <div
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
+            {rooms.map((room) => (
+              <RoomCard
                 key={room.id}
-                className="animate-in fade-in slide-in-from-bottom-4 duration-700 fill-mode-both"
-                style={{ animationDelay: `${index * 100}ms` }}
-              >
-                <RoomCard
-                  room={{
-                    ...room,
-                    category: room.category || "Luxury Suite",
-                  }}
-                />
-              </div>
+                room={{
+                  ...room,
+                  category: room.category || "Heritage Suite",
+                }}
+              />
             ))}
           </div>
         )}
 
         <BottomNavigation show={rooms.length > 0} />
       </div>
-    </main>
+    </div>
   );
 }
 
-// --- المكونات الفرعية المنظمة ---
-
 function PageHeader({ count }: { count: number }) {
   return (
-    <header className="mb-12 lg:mb-20 text-center md:text-left">
-      <div className="inline-flex items-center gap-3 mb-6 px-4 py-1.5 rounded-full bg-amber-50 dark:bg-amber-900/20 border border-amber-100 dark:border-amber-800 transition-all">
-        <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-        <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] text-amber-800 dark:text-amber-500">
-          The Suite Collection
+    <header className="mb-12 pb-8 border-b border-outline-variant flex flex-col md:flex-row md:items-end justify-between gap-6">
+      <div className="space-y-3 max-w-2xl">
+        <span className="font-label text-label-md text-secondary uppercase block">
+          East Pender · Suite Collection
         </span>
+        <h1 className="font-headline text-display-lg-mobile md:text-display-lg text-on-surface text-balance">
+          Suites &amp; Residences
+        </h1>
+        <p className="font-body text-body-lg text-on-surface-variant text-pretty">
+          Each suite combines restored 1912 Douglas fir architecture, deep stone
+          baths, and quiet views over Vancouver&rsquo;s historic Chinatown.
+        </p>
       </div>
 
-      {/* تحجيم الخط حسب الشاشة (Responsive Font Sizes) */}
-      <h1 className="text-4xl sm:text-5xl lg:text-7xl font-serif text-zinc-900 dark:text-white mb-6 tracking-tight leading-[1.1]">
-        All Luxury <span className="italic text-amber-700">Suites</span>
-      </h1>
-
-      <p className="text-base sm:text-lg text-zinc-500 dark:text-zinc-400 max-w-2xl leading-relaxed mx-auto md:mx-0">
-        Experience the pinnacle of luxury. Each suite is a masterpiece of
-        design, offering breathtaking views and unmatched comfort.
-      </p>
-
-      <div className="mt-8 flex items-center justify-center md:justify-start gap-4">
-        <div className="hidden sm:block h-px w-12 bg-amber-200" />
-        <span className="text-[10px] sm:text-xs font-semibold text-zinc-400 uppercase tracking-widest">
-          {count} Available Options
+      <div className="flex flex-col md:items-end gap-1 shrink-0">
+        <span className="font-headline text-headline-md text-primary tabular-nums">
+          {count} {count === 1 ? "Suite" : "Suites"}
+        </span>
+        <span className="font-label text-label-sm text-on-surface-variant uppercase">
+          Available to Browse
         </span>
       </div>
     </header>
@@ -103,20 +89,10 @@ function PageHeader({ count }: { count: number }) {
 
 function LoadingSpinner() {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-white dark:bg-zinc-950 px-6">
-      <div className="relative h-16 w-16 sm:h-20 sm:w-20">
-        <Loader2
-          className="h-full w-full animate-spin text-amber-600/20"
-          strokeWidth={1}
-        />
-        <Loader2
-          className="h-full w-full animate-spin text-amber-600 absolute top-0 left-0"
-          strokeWidth={1.5}
-          style={{ animationDuration: "3s" }}
-        />
-      </div>
-      <p className="mt-6 text-[10px] sm:text-sm font-medium text-amber-800 dark:text-amber-500 uppercase tracking-[0.2em] animate-pulse text-center">
-        Preparing your experience...
+    <div className="min-h-screen flex flex-col items-center justify-center bg-surface px-6 gap-4">
+      <Loader2 className="h-9 w-9 animate-spin text-primary" />
+      <p className="font-label text-label-md text-on-surface-variant uppercase">
+        Loading Suite Collection
       </p>
     </div>
   );
@@ -124,12 +100,15 @@ function LoadingSpinner() {
 
 function ErrorState({ message }: { message: string }) {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center text-center px-6">
-      <AlertCircle className="h-12 w-12 text-red-500 mb-4" />
-      <h2 className="text-xl font-semibold mb-4">{message}</h2>
+    <div className="min-h-screen flex flex-col items-center justify-center bg-surface text-center px-6 gap-4">
+      <AlertCircle className="h-10 w-10 text-error" />
+      <h2 className="font-headline text-headline-md text-on-surface">
+        {message}
+      </h2>
       <button
+        type="button"
         onClick={() => window.location.reload()}
-        className="px-6 py-2 bg-zinc-900 text-white rounded-full text-sm font-bold hover:bg-amber-800 transition-colors"
+        className="rounded-full bg-primary hover:bg-primary-container text-on-primary px-6 py-2.5 font-body text-label-lg transition-colors"
       >
         Try Again
       </button>
@@ -139,15 +118,15 @@ function ErrorState({ message }: { message: string }) {
 
 function EmptyRoomsState() {
   return (
-    <div className="text-center py-16 sm:py-24 bg-zinc-50 dark:bg-zinc-900/50 rounded-[30px] sm:rounded-[40px] border border-zinc-100 dark:border-zinc-800 px-6">
-      <h2 className="text-xl sm:text-3xl font-light text-zinc-400 mb-8">
-        Our collection is currently being curated.
+    <div className="text-center py-16 bg-surface-container-lowest rounded-md border border-outline-variant px-6 space-y-6">
+      <h2 className="font-headline text-headline-md text-on-surface-variant">
+        Our suite collection is currently being curated.
       </h2>
       <Link
         href="/"
-        className="inline-flex items-center gap-2 px-8 py-4 bg-amber-800 text-white rounded-full hover:bg-amber-900 transition-all shadow-lg text-sm font-bold"
+        className="inline-flex items-center gap-2 rounded-full bg-primary hover:bg-primary-container text-on-primary px-6 py-2.5 font-body text-label-lg transition-colors"
       >
-        <Home size={18} /> Back to Sanctuary
+        <Home size={16} /> Return Home
       </Link>
     </div>
   );
@@ -156,17 +135,20 @@ function EmptyRoomsState() {
 function BottomNavigation({ show }: { show: boolean }) {
   if (!show) return null;
   return (
-    <footer className="mt-16 sm:mt-24 text-center">
+    <div className="mt-14 pt-8 border-t border-outline-variant flex items-center justify-between">
       <Link
         href="/"
-        className="group inline-flex items-center gap-3 text-zinc-400 hover:text-amber-700 transition-all"
+        className="inline-flex items-center gap-2 font-label text-label-md uppercase text-on-surface-variant hover:text-primary transition-colors"
       >
-        <span className="hidden sm:block h-px w-8 bg-zinc-200 group-hover:w-12 group-hover:bg-amber-700 transition-all" />
-        <span className="text-[10px] sm:text-sm font-bold uppercase tracking-widest">
-          Return to Home
-        </span>
-        <Sparkles className="h-4 w-4" />
+        <ArrowLeft className="h-4 w-4" />
+        Back to Pender &amp; Silk
       </Link>
-    </footer>
+      <Link
+        href="/guide"
+        className="font-label text-label-md uppercase text-secondary hover:text-primary transition-colors"
+      >
+        Explore Chinatown Guide →
+      </Link>
+    </div>
   );
 }

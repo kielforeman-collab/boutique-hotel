@@ -309,14 +309,21 @@ export function buildGoogleHotelListXml(params: {
   origin: string;
   propertyId?: string;
 }): string {
-  const propId = params.propertyId || "luxestay-vancouver-01";
+  const propId = params.propertyId || "pender-and-silk-vancouver-01";
   const nowIso = new Date().toISOString();
   const addressParts = params.settings.contact_address
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  const city = addressParts[0] || "Vancouver";
-  const province = addressParts[1] || "BC";
+  const hasStreet = addressParts.length >= 3 && /^\d/.test(addressParts[0]);
+  const street = hasStreet ? addressParts[0] : "";
+  const city = hasStreet
+    ? addressParts[1] || "Vancouver"
+    : addressParts[0] || "Vancouver";
+  const rawProvince = hasStreet
+    ? addressParts[2] || "BC"
+    : addressParts[1] || "BC";
+  const province = rawProvince.split(/\s+/)[0] || "BC";
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -326,6 +333,9 @@ export function buildGoogleHotelListXml(params: {
     `    <id>${escapeXml(propId)}</id>`,
     `    <name>${escapeXml(params.settings.hotel_name)}</name>`,
     '    <address format="structured">',
+    ...(street
+      ? [`      <component name="addr1">${escapeXml(street)}</component>`]
+      : []),
     `      <component name="city">${escapeXml(city)}</component>`,
     `      <component name="province">${escapeXml(province)}</component>`,
     "    </address>",
