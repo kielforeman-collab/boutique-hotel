@@ -121,11 +121,15 @@ export function bookingMatchesGuestLookup(params: {
     return true;
   }
 
-  // Legacy UUID 8-char REF or full UUID support
+  // Legacy 8-char UUID REF fallback strictly for pre-migration rows without a confirmation_code
   const upperId = params.bookingId.trim().toUpperCase();
+  if (normalizedInput === upperId) {
+    return true;
+  }
   if (
-    normalizedInput === upperId ||
-    (normalizedInput.length === 8 && upperId.startsWith(normalizedInput))
+    !params.confirmationCode &&
+    normalizedInput.length === 8 &&
+    upperId.startsWith(normalizedInput)
   ) {
     return true;
   }

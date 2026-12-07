@@ -321,8 +321,9 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
+      console.error("Square checkout-link booking hold error:", bookingError?.message);
       return NextResponse.json(
-        { error: bookingError?.message || "Could not reserve room hold." },
+        { error: "Could not reserve room hold. Please try again." },
         { status: 500 }
       );
     }

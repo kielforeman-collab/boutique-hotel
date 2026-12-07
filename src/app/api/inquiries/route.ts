@@ -68,8 +68,9 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error) {
+      console.error("Guest inquiry insert error:", error.message);
       return NextResponse.json(
-        { error: error.message || "Could not save inquiry." },
+        { error: "Could not save your inquiry. Please try again shortly." },
         { status: 500 }
       );
     }
@@ -94,11 +95,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, id: data?.id });
   } catch (err) {
+    console.error("Guest inquiry route error:", err);
     return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Failed to submit inquiry.",
-      },
+      { error: "Failed to submit inquiry. Please try again shortly." },
       { status: 500 }
     );
   }

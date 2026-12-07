@@ -264,6 +264,7 @@ export default function AdminBookingsClient({
           <option value="checked_out">Checked Out</option>
           <option value="no_show">No-Show</option>
           <option value="pending_payment">Pending Hold</option>
+          <option value="cancelling">Cancelling (Needs Recovery)</option>
           <option value="cancelled">Cancelled</option>
           <option value="expired">Expired</option>
         </select>
@@ -421,6 +422,37 @@ export default function AdminBookingsClient({
                             <LogOut className="h-3.5 w-3.5 mr-1" />
                             Check Out
                           </Button>
+                        )}
+
+                        {b.status === "cancelling" && (
+                          <div className="flex flex-wrap items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-3 py-1.5">
+                            <span className="text-[11px] font-bold text-red-700">
+                              Stuck mid-cancellation:
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={isStatusBusy}
+                              onClick={() =>
+                                handleQuickTransition(b, "cancelled")
+                              }
+                              className="bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-bold h-7 px-2.5"
+                            >
+                              Finalize Cancelled
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={isStatusBusy}
+                              onClick={() =>
+                                handleQuickTransition(b, "confirmed")
+                              }
+                              className="rounded-lg text-xs font-bold h-7 px-2.5 border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                            >
+                              Restore Confirmed
+                            </Button>
+                          </div>
                         )}
 
                         {remainingCents > 0 &&

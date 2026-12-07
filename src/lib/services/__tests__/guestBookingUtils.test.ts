@@ -41,7 +41,7 @@ describe("guestBookingUtils", () => {
       true
     );
 
-    // Legacy 8-char UUID ref
+    // Legacy 8-char UUID ref works ONLY when confirmation_code is absent
     assert.equal(
       bookingMatchesGuestLookup({
         bookingId,
@@ -51,6 +51,18 @@ describe("guestBookingUtils", () => {
         inputEmail: "guest@example.ca",
       }),
       true
+    );
+
+    // 8-char UUID prefix must be rejected when a PS-XXXXXX confirmation code exists
+    assert.equal(
+      bookingMatchesGuestLookup({
+        bookingId,
+        confirmationCode,
+        bookingEmail: "guest@example.ca",
+        inputCode: "A1B2C3D4",
+        inputEmail: "guest@example.ca",
+      }),
+      false
     );
 
     // Wrong email must fail

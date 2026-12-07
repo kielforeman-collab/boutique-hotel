@@ -131,7 +131,27 @@ export async function recomputeBookingRollup(bookingId: string) {
     if (booking.promo_code) {
       await incrementPromoCodeUsage(String(booking.promo_code));
     }
-    await sendBookingConfirmationEmail(bookingId);
+
+    // Atomically claim confirmation_email_sent_at so concurrent rollups send at most once
+    let shouldSendEmail = true;
+    try {
+      const { data: claimed, error: claimErr } = await admin
+        .from("bookings")
+        .update({ confirmation_email_sent_at: new Date().toISOString() })
+        .eq("id", bookingId)
+        .is("confirmation_email_sent_at", null)
+        .select("id")
+        .maybeSingle();
+      if (!claimErr) {
+        shouldSendEmail = Boolean(claimed);
+      }
+    } catch {
+      // Pre-migration DB without confirmation_email_sent_at falls back to sending once
+    }
+
+    if (shouldSendEmail) {
+      await sendBookingConfirmationEmail(bookingId);
+    }
   }
 
   return updated;

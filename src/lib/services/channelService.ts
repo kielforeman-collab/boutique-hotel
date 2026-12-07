@@ -155,6 +155,15 @@ export async function verifyCronSyncBearer(
   if (!authHeader || !authHeader.startsWith("Bearer ")) return false;
   const token = authHeader.slice(7).trim();
   if (!token) return false;
+
+  const envCronSecret = process.env.CRON_SECRET?.trim();
+  if (
+    envCronSecret &&
+    timingSafeHexEqual(sha256Hex(envCronSecret), sha256Hex(token))
+  ) {
+    return true;
+  }
+
   const storedHash = await readNamedSecret(CHANNEL_VAULT_KEYS.cron_token_hash);
   if (!storedHash) return false;
   return timingSafeHexEqual(storedHash, sha256Hex(token));

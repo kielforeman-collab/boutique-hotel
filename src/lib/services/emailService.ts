@@ -117,7 +117,7 @@ export async function dispatchTransactionalEmail(params: {
       status,
       provider_message_id: providerMessageId,
       error_message: errorMessage,
-      html_body: params.html,
+      html_body: null,
     });
   } catch (logErr) {
     console.warn("email_logs insert skipped (pre-migration DB):", logErr);

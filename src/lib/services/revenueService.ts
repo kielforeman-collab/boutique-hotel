@@ -139,15 +139,23 @@ export async function lookupPromoCode(
 }
 
 /**
- * Increments promo code usage count after a confirmed booking payment.
+ * Atomically increments promo code usage count after a confirmed booking payment.
+ * Uses SECURITY DEFINER RPC in Postgres to avoid check-then-act races under concurrency.
  */
 export async function incrementPromoCodeUsage(code?: string | null) {
   const cleaned = (code || "").trim().toUpperCase();
   if (!cleaned) return;
   try {
+    const admin = createAdminClient();
+    const { error: rpcError } = await admin.rpc("increment_promo_code_usage", {
+      p_code: cleaned,
+    });
+    if (!rpcError) return;
+
+    // Fallback for Local Dev Mode / pre-migration DB
     const promo = await lookupPromoCode(cleaned);
     if (!promo) return;
-    const admin = createAdminClient();
+    if (promo.max_uses !== null && promo.times_used >= promo.max_uses) return;
     await admin
       .from("promo_codes")
       .update({ times_used: promo.times_used + 1 })

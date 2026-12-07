@@ -1,161 +1,111 @@
-# 🏨 LuxeStay — Premium Hotel Guest Experience Platform
+# 🏨 Pender & Silk — Boutique Hotel Direct Booking & PMS Platform
 
 <div align="center">
 
-
 <br />
 
-[![Live Demo](https://img.shields.io/badge/DEMO-Live_Preview-amber?style=for-the-badge&logo=vercel)](https://luxestay-guest-platform.vercel.app)
-[![Framework](https://img.shields.io/badge/Framework-Next.js_15-black?style=for-the-badge&logo=next.js)](https://nextjs.org)
-[![Database](https://img.shields.io/badge/Database-Supabase-emerald?style=for-the-badge&logo=supabase)](https://supabase.com)
-[![Auth](https://img.shields.io/badge/Auth-NextAuth_v5-purple?style=for-the-badge&logo=auth0)](https://authjs.dev)
+[![Framework](https://img.shields.io/badge/Framework-Next.js_16.5-black?style=for-the-badge&logo=next.js)](https://nextjs.org)
+[![Database](https://img.shields.io/badge/Database-Supabase_PostgreSQL-emerald?style=for-the-badge&logo=supabase)](https://supabase.com)
+[![Auth](https://img.shields.io/badge/Auth-Supabase_Google_OAuth-3ecf8e?style=for-the-badge&logo=supabase)](https://supabase.com/docs/guides/auth)
+[![Payments](https://img.shields.io/badge/Payments-Square_CAD-006aff?style=for-the-badge&logo=square)](https://developer.squareup.com)
 [![Language](https://img.shields.io/badge/Language-TypeScript-blue?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org)
 
 <p align="center">
 <strong>
-A modern hotel platform designed to elevate the guest experience —
-from room discovery to digital concierge services, all in one seamless system.
+A full-stack heritage boutique hotel direct-booking engine and Property Management System (PMS) —
+combining Square CAD payments, dynamic revenue management, channel syncing, and front-desk operations.
 </strong>
 <br />
-Built with <b>Next.js 15 (App Router)</b>, <b>TypeScript</b>, and <b>Supabase</b>.
+Built with <b>Next.js 16.5 (App Router)</b>, <b>React 19</b>, <b>TypeScript</b>, <b>Supabase</b>, and <b>Square</b>.
 </p>
 
 </div>
 
 ---
 
-## 🚀 Live Demo
-
-  <a href="https://luxestay-guest-platform.vercel.app/">
-    <img src="https://img.shields.io/badge/Live_Demo-Visit-success?style=for-the-badge&logo=vercel" />
-  </a>
-
----
-
 ## 🧠 Project Overview
 
-**LuxeStay** is a full-stack hotel web application simulating a real-world hospitality workflow.
+**Pender & Silk** is a production-oriented boutique hotel web platform and operations PMS.
 
-The platform enables guests to:
-- 🏨 Explore luxury rooms & suites.
-- 📅 Book stays seamlessly with **Pay at Arrival**.
-- 👤 Access a personal guest dashboard.
-- 🛎️ Use the **Digital Guide** to explore hotel amenities.
+The guest storefront enables visitors to:
+- 🏨 Explore curated heritage suites with live date availability, occupancy filtering, and verified guest reviews.
+- 💳 Reserve direct stays with **Square CAD Payments** (Card, Apple Pay, Google Pay, Hosted Checkout Links, 1-night deposit or pay-in-full, Flexible / Advance Purchase / Bed & Breakfast rate plans, promo codes, and stay add-ons).
+- 🔑 Manage reservations with or without an account via `/manage-booking` (confirmation code + email lookup, self-service date rescheduling with automatic Square overpayment refunds, balance payment links, policy-driven cancellations, and printable tax invoice folios).
+- 🛎️ Explore the Vancouver Chinatown neighbourhood guide, property policies, and concierge inquiry portal.
 
-While allowing hotel administrators to:
-- 🛠️ Manage inventory & pricing in real-time.
-- 📊 Monitor bookings and guest stats.
-- 🔒 Securely access controls via role-based authentication.
-
----
-
-## 🖼️ Visual Tour
-
-### 🏠 Landing Page
-<p>Elegant hero section showcasing the hotel brand and available rooms.</p>
-<img src="./public/screenshots/homepage-hero.png" alt="Homepage Hero" />
+While giving hotel staff a complete **Admin PMS** (`/admin/*`):
+- 📅 Visual drag-and-filter Tape Chart (`/admin/calendar`), manual bookings, room blocks, check-in / check-out / no-show workflows, and stuck-cancellation recovery.
+- 🧹 Live Housekeeping Readiness Board (`/admin/housekeeping`) with automated dirty-on-checkout tracking and pre-arrival email triggers.
+- 💰 Dynamic Pricing, Promo Codes & Curated Add-Ons (`/admin/pricing`), Revenue & Occupancy Reports (`/admin/reports`), and OTA iCal Channel Sync (`/admin/channels`).
+- 🔐 Encrypted **Supabase Vault** storage for Square tokens, webhook signature keys, Resend API keys, and channel secrets.
 
 ---
-
-### 🛌 Featured Luxury Suites
-<p>A curated showcase of our most exclusive suites, handpicked for guests seeking the ultimate luxury experience.</p>
-<img src="./public/screenshots/featured-rooms.png" alt="Featured Rooms Section" />
-
----
-
-### 🏨 Room Details
-<p>Detailed view of room specifications, high-res imagery, and booking options.</p>
-<img src="./public/screenshots/room-details.png" alt="Room Details" />
-
----
-
-### 🧾 Checkout — Pay at Arrival
-<p>A simplified checkout experience with no online payment required, ensuring trust and speed.</p>
-<img src="./public/screenshots/checkout-page.png" alt="Checkout Page" />
-
----
-
-
-### 📖 Interactive Hotel Guide
-<p>A digital concierge experience where guests can explore dining options like the <b>Main Restaurant</b> and <b>Sky Bar</b>, or quickly reach the front desk for immediate assistance.</p>
-<img src="./public/screenshots/hotel-guide.png" alt="Hotel Guide" />
-
----
-
-### 🛠️ Advanced Inventory Management (Admin)
-<p>A powerful control panel for hotel administrators to manage the property inventory. It allows real-time monitoring of suites, price adjustments (e.g., $700/night), and full CRUD operations for room listings.</p>
-<img src="./public/screenshots/admin-inventory.png" alt="Admin Inventory" />
-
----
-
 
 ## 📂 Project Structure
 
-Organized following the **Next.js App Router** architecture for scalability.
+Organized following the **Next.js 16 App Router** architecture:
 
 ```bash
-app/
-├── (auth)/               # Authentication Routes (Login/Register)
-├── admin/                # Protected Admin Dashboard & Inventory
-├── checkout/[id]/        # Dynamic Booking Flow
-├── guide/                # Hotel Digital Guide & Services
-├── profile/              # Guest Dashboard (My Stays)
-├── rooms/                # Room Browsing & Filtering
-│   └── [id]/             # Single Room Details Page
-├── layout.tsx            # Root Layout & Providers
-└── page.tsx              # Landing Page
-components/               # Reusable UI Components
-lib/                      # Core Logic
-├── services/             # API & Data Fetching Services
-├── supabase.ts           # Supabase Client Configuration
-└── utils.ts              # Helper Functions
+src/
+├── app/
+│   ├── (auth)/               # Google OAuth Sign-In (Supabase SSR Auth)
+│   ├── admin/                # Role-Protected Admin PMS (Dashboard, Calendar, Bookings, Rooms, Pricing, Housekeeping, Channels, Inquiries, Reports, Setup)
+│   ├── api/                  # Square Payments & Webhooks, Availability, Guest Lookup, Rescheduling, Reviews, Inquiries, iCal Feed & Sync
+│   ├── checkout/[id]/        # Dynamic Square Checkout Flow
+│   ├── folio/[id]/           # Printable Guest Tax Invoice Folio
+│   ├── guide/                # Heritage Neighbourhood Digital Guide
+│   ├── manage-booking/       # Passwordless Guest Self-Service Portal
+│   ├── profile/              # Authenticated Guest Dashboard (My Stays)
+│   ├── rooms/                # Suite Browsing & Detail Pages
+│   └── setup/                # Guided Bootstrap Setup Wizard
+├── components/               # Reusable Storefront & Admin PMS Components
+├── lib/
+│   ├── services/             # Pure Domain Logic (*Utils.ts + Node Unit Tests) & Server Services
+│   ├── types/                # Shared TypeScript Interfaces & Zod Schemas
+│   ├── guestToken.ts         # HMAC-SHA256 Guest Reservation Tokens
+│   ├── security.ts           # Rate Limiting & Deterministic Idempotency Helpers
+│   └── square.ts             # Square SDK v46 Client & Tax-Inclusive Order Builder
+└── proxy.ts                  # Route Protection & Security Headers (CSP, HSTS)
 ```
 
 ---
 
-## 🗄️ Step-by-Step Supabase Setup (5 Minutes)
+## 🗄️ Step-by-Step Supabase Setup
 
-LuxeStay uses **Supabase** for PostgreSQL, Guest/Admin Auth, Room Photo Storage, and encrypted **Supabase Vault** storage for your Square secret keys.
+Pender & Silk uses **Supabase** for PostgreSQL, Guest/Admin Auth (Google OAuth), Room Photo Storage, and encrypted **Supabase Vault** storage for Square and Resend secret keys.
 
 1. **Create a Supabase Project**
-   - Sign in at [supabase.com/dashboard](https://supabase.com/dashboard) and click **New Project** (choose **Canada (Central)** if your hotel is in Canada).
-2. **Copy Your 3 Keys**
-   - Open **Project Settings → Data API / API Keys** and copy:
-     - **Project URL** → `NEXT_PUBLIC_SUPABASE_URL`
-     - **Publishable / `anon` key** → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-     - **Secret / `service_role` key** → `SUPABASE_SERVICE_ROLE_KEY` *(keep secret — used server-side for Vault & Square webhooks)*
-3. **Run the Database Migration (1 Copy-Paste, or 1-Click in `/admin/setup`)**
-   - Open **SQL Editor → New Query** in Supabase, paste the contents of [`supabase/migrations/20261206_square_payments.sql`](./supabase/migrations/20261206_square_payments.sql), and click **Run**.
-   - This safely creates all tables (`profiles`, `rooms`, `bookings`, `hotel_settings`, `booking_payments`, `booking_refunds`, `square_webhook_events`), the `room-images` storage bucket, Row Level Security policies, Supabase Vault RPCs, and a trigger that **automatically makes the first user who signs in an Admin**.
-4. **Enable Google Sign-In & Redirect URL**
-   - In Supabase, go to **Authentication → Providers → Google**, toggle it on, and add your Google OAuth Client ID & Secret *(copy the Supabase Callback URL shown there into your Google Cloud OAuth Client)*.
-   - Go to **Authentication → URL Configuration**:
-     - Set **Site URL** to `http://localhost:3000` *(or your production URL)*.
-     - Under **Redirect URLs**, add `http://localhost:3000/auth/callback` *(and `https://your-domain.com/auth/callback` for production)*.
-5. **If You Already Had Users Before Running the Migration**
-   - Make your account an Admin in Supabase **SQL Editor**:
+   - Sign in at [supabase.com/dashboard](https://supabase.com/dashboard) and click **New Project** (choose **Canada (Central)** for Canadian properties).
+2. **Configure Environment Variables** (see [`.env.example`](./.env.example))
+   - `NEXT_PUBLIC_SUPABASE_URL` — Supabase Project URL
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase Publishable / `anon` key
+   - `SUPABASE_SERVICE_ROLE_KEY` — Supabase Secret / `service_role` key *(server-side only)*
+   - `GUEST_TOKEN_SECRET` — Dedicated random 32+ byte secret (`openssl rand -hex 32`) required in production for signing `/manage-booking` HMAC guest tokens
+   - `NEXT_PUBLIC_SITE_URL` — Canonical site origin (e.g. `https://penderandsilk.ca`)
+   - `CRON_SECRET` — Optional Bearer secret used by Vercel Cron (`vercel.json`) to trigger `/api/channels/sync` every 30 minutes
+3. **Run Database Migrations**
+   - Apply all SQL files in [`supabase/migrations/`](./supabase/migrations/) in chronological order (including `20261214_security_hardening.sql`), or run the setup wizard at `/admin/setup`.
+   - All newly signed-up accounts receive the `'user'` role by default.
+4. **Promote Your First Owner Account to Admin (Out-of-Band)**
+   - After signing in once with Google, promote your owner account in Supabase **SQL Editor**:
      ```sql
-     INSERT INTO public.profiles (id, role)
-     SELECT id, 'admin' FROM auth.users WHERE email = 'your-email@example.com'
-     ON CONFLICT (id) DO UPDATE SET role = 'admin';
+     SELECT public.promote_user_to_admin('owner@penderandsilk.ca');
      ```
+5. **Enable Google Sign-In & Redirect URL**
+   - In Supabase, go to **Authentication → Providers → Google**, toggle it on, and configure your Google OAuth Client ID & Secret.
+   - Under **Authentication → URL Configuration**, set **Site URL** and add `https://your-domain.com/auth/callback` (and `http://localhost:3000/auth/callback` for local development).
 
 ---
 
-## ⚡ One-Click Deploy & All-GUI Setup
+## ⚡ Deploy & Local Development
 
-### Option 1: Deploy to Vercel (1 Click)
+### Deploy to Vercel
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fkielforeman-collab%2Fboutique-hotel&env=NEXT_PUBLIC_SUPABASE_URL,NEXT_PUBLIC_SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY&envDescription=Only%20these%203%20Supabase%20keys%20are%20needed%20to%20boot%20LuxeStay.%20Square%20keys%2C%20webhooks%2C%20and%20Canadian%20taxes%20are%20configured%20in%20%2Fadmin%2Fsetup.&project-name=luxestay-hotel)
+1. Import the repository in Vercel and configure the environment variables listed in [`.env.example`](./.env.example).
+2. Scheduled iCal channel syncing is configured in [`vercel.json`](./vercel.json) (`*/30 * * * *` → `GET /api/channels/sync` authenticated via `CRON_SECRET` or your Vault cron token).
+3. Sign in with your promoted admin account and open **`/admin/setup`** to connect Square Sandbox/Production, register HMAC webhooks, and configure Canadian province taxes & Resend transactional email.
 
-1. Click **Deploy with Vercel** and enter your **3 Supabase keys**.
-2. Sign in as an admin and open **`/admin/setup`** — the 4-step **GUI Setup Wizard** handles everything else:
-   - **Step 1:** Verify or 1-click run the Database & Supabase Vault migration.
-   - **Step 2:** Connect Square Sandbox/Production (token encrypted in Supabase Vault, active CAD Location auto-selected).
-   - **Step 3:** 1-click Auto-Register Square Webhook & Live Test Ping (signature key automatically saved to Supabase Vault).
-   - **Step 4:** 1-click Canadian Province Tax & Fee Preset (CAD inclusive line-item breakdown).
-
-### Option 2: Run Locally (Fedora / Linux / macOS / Windows)
+### Run Locally
 
 ```bash
 git clone https://github.com/kielforeman-collab/boutique-hotel.git
@@ -164,7 +114,18 @@ npm install
 npm run dev
 ```
 
-Open **`http://localhost:3000`** — it redirects automatically to **`/setup`**, where you paste your 3 Supabase keys in the GUI to write `.env.local` automatically. Restart `npm run dev` once, sign in, and finish Square setup at **`/admin/setup`**.
+Without Supabase env vars configured, local development can either bootstrap via **`/setup`** or run in the built-in Local Dev Mode adapter.
+
+### Verification Commands
+
+```bash
+npm test              # Node 22 native unit test suite
+npx tsc --noEmit      # TypeScript strict check
+npm run lint          # ESLint 9 flat config
+npm run build         # Production Next.js build
+```
+
+All four checks run automatically in GitHub Actions (`.github/workflows/ci.yml`) on every push and pull request to `main`.
 
 ---
 
@@ -172,8 +133,9 @@ Open **`http://localhost:3000`** — it redirects automatically to **`/setup`**,
 
 - **Framework:** Next.js 16.5 (App Router + Turbopack + `proxy.ts`), React 19.3, TypeScript 6
 - **Styling:** Tailwind CSS 4.3, Radix UI, Lucide Icons, Sonner Toasts
-- **Database & Auth:** Supabase (PostgreSQL, SSR Auth, Row Level Security, Supabase Vault)
-- **Payments:** Square Node.js SDK v46 (`SquareClient`), Square Web Payments SDK (Card, Apple Pay, Google Pay, 3DS/SCA), Square Checkout API (Payment Links), HMAC-SHA256 Webhooks, Automated 24h Deposit-Retention Refunds
+- **Database & Auth:** Supabase (PostgreSQL with `btree_gist` double-booking exclusion constraints, SSR Google OAuth, Row Level Security, Supabase Vault)
+- **Payments:** Square Node.js SDK v46 (`SquareClient`), Square Web Payments SDK (Card, Apple Pay, Google Pay, 3DS/SCA), Square Checkout API (Payment Links), HMAC-SHA256 Webhooks, Automated 24h Deposit-Retention & Reschedule Overpayment Refunds
+- **Email & Channels:** Resend API (with Vault-stored key & outbox fallback) and RFC-5545 iCal two-way channel sync
 
 ---
 

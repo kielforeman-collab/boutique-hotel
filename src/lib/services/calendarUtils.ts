@@ -10,7 +10,7 @@ const ALLOWED_TRANSITIONS: Record<string, ReadonlySet<BookingLifecycleStatus>> =
   checked_in: new Set(["checked_out"]),
   checked_out: new Set([]),
   no_show: new Set(["confirmed"]), // Allow desk reinstatement if guest arrives late
-  cancelling: new Set([]),
+  cancelling: new Set(["confirmed", "cancelled"]), // Allow admin recovery if a refund timed out mid-cancel
   cancelled: new Set([]),
   expired: new Set([]),
   failed: new Set([]),

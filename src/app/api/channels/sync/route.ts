@@ -7,7 +7,7 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest) {
+async function handleSync(request: NextRequest) {
   try {
     const authHeader = request.headers.get("authorization");
     const authorized = await verifyCronSyncBearer(authHeader);
@@ -34,4 +34,12 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+export async function GET(request: NextRequest) {
+  return handleSync(request);
+}
+
+export async function POST(request: NextRequest) {
+  return handleSync(request);
 }

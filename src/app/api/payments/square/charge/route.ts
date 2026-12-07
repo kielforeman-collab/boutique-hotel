@@ -174,31 +174,61 @@ export async function POST(request: NextRequest) {
 
     const admin = createAdminClient();
 
-    // Check idempotent retry first
+    // Check idempotent retry first (scoped strictly to requesting user/email)
     const { data: existingPayment } = await admin
       .from("booking_payments")
       .select("id, booking_id, status, receipt_url")
       .eq("idempotency_key", idempotencyKey)
       .maybeSingle();
 
-    if (existingPayment && existingPayment.status === "completed") {
+    if (existingPayment) {
       const { data: existingBooking } = await admin
         .from("bookings")
-        .select("id, confirmation_code, guest_email")
+        .select("id, user_id, confirmation_code, guest_email")
         .eq("id", existingPayment.booking_id)
         .maybeSingle();
 
-      const emailForToken = existingBooking?.guest_email || resolvedEmail;
-      return NextResponse.json({
-        success: true,
-        bookingId: existingPayment.booking_id,
-        confirmationCode: existingBooking?.confirmation_code || null,
-        guestToken: signGuestBookingToken({
-          bookingId: String(existingPayment.booking_id),
-          guestEmail: emailForToken,
-        }),
-        receiptUrl: existingPayment.receipt_url,
-      });
+      const ownerMatchesUser = Boolean(
+        user &&
+          existingBooking?.user_id &&
+          String(existingBooking.user_id) === user.id
+      );
+      const ownerMatchesEmail = Boolean(
+        existingBooking?.guest_email &&
+          normalizeGuestEmail(String(existingBooking.guest_email)) ===
+            resolvedEmail
+      );
+
+      if (!existingBooking || (!ownerMatchesUser && !ownerMatchesEmail)) {
+        return NextResponse.json(
+          { error: "This payment reference belongs to another session. Please refresh and try again." },
+          { status: 409 }
+        );
+      }
+
+      if (existingPayment.status === "completed") {
+        const emailForToken = existingBooking.guest_email || resolvedEmail;
+        return NextResponse.json({
+          success: true,
+          bookingId: existingPayment.booking_id,
+          confirmationCode: existingBooking.confirmation_code || null,
+          guestToken: signGuestBookingToken({
+            bookingId: String(existingPayment.booking_id),
+            guestEmail: emailForToken,
+          }),
+          receiptUrl: existingPayment.receipt_url,
+        });
+      }
+
+      if (existingPayment.status === "pending") {
+        return NextResponse.json(
+          {
+            error:
+              "This payment is still processing. Please wait a few seconds before retrying.",
+          },
+          { status: 409 }
+        );
+      }
     }
 
     // 3. Expire stale holds, cap active pending holds, & fetch room rate from DB
@@ -364,8 +394,9 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
+      console.error("Square charge booking hold error:", bookingError?.message);
       return NextResponse.json(
-        { error: bookingError?.message || "Could not create reservation hold." },
+        { error: "Could not create reservation hold. Please try again." },
         { status: 500 }
       );
     }

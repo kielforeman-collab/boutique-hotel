@@ -37,6 +37,7 @@ Allow confirmed guests to complete pre-arrival preferences before arriving at 14
 - **Guest UI:** Add `PreArrivalCheckInPanel` inside `src/app/manage-booking/page.tsx` for confirmed upcoming stays (includes ETA update, valet plate, pillow & welcome beverage picker, and digital house-rules checkbox).
 - **PMS UI:** Surface a **"Pre-Checked In"** badge, pillow/tea prep chips, and valet plate inside `src/components/admin/AdminHousekeepingClient.tsx` and `src/components/admin/AdminBookingsClient.tsx`.
 - **Tests:** Zod validation and authorization checks in `src/lib/services/__tests__/`.
+- **Security & Scheduling Safeguards:** Treat valet plate and stay preferences as guest PII (admin-only RLS; never exposed in public endpoints). Schedule automated T-48h pre-arrival email triggers via `vercel.json` cron (`CRON_SECRET`-authenticated) rather than relying solely on manual front-desk sends.
 
 ---
 
@@ -56,11 +57,11 @@ Recover bookings when a guest selects unavailable dates on `/rooms/[id]` or `/ch
   - `status text NOT NULL DEFAULT 'active'` (`'active' | 'notified' | 'expired' | 'unsubscribed'`)
   - `notified_at timestamptz`
   - `created_at timestamptz NOT NULL DEFAULT now()`
-- Composite index on `(room_id, status, check_in, check_out)` + Admin RLS.
+- Unique partial index on `(room_id, lower(guest_email), check_in, check_out) WHERE status = 'active'` to enforce real DB-level deduplication, plus composite index on `(room_id, status, check_in, check_out)` and Admin RLS.
 
 ### API, Triggers & UI Touchpoints
-- **API:** `POST /api/waitlist` (rate-limited, deduplicates by `room_id + guest_email + check_in + check_out`).
-- **Auto-Trigger:** Inside `cancelBooking` (`src/lib/services/bookingAction.ts`) and `transitionBookingStatus` (`no_show`), query active waitlist entries overlapping the freed dates, verify full-range availability via `checkSuiteAvailability`, dispatch a branded **"Your Dates Opened Up"** email via `dispatchTransactionalEmail` with a pre-filled `/checkout/[roomId]?checkIn=...&checkOut=...` link, and mark status `'notified'`.
+- **API:** `POST /api/waitlist` (rate-limited, deduplicates cleanly against the unique index).
+- **Auto-Trigger:** Inside `cancelBooking` (`src/lib/services/bookingAction.ts`) and `transitionBookingStatus` (`no_show`), query active waitlist entries overlapping the freed dates in FIFO (`created_at ASC`) order, verify full-range availability via `checkSuiteAvailability`, and **notify one guest at a time** (with a short exclusive hold or staggered follow-up window) rather than blasting all waitlisters simultaneously to avoid checkout stampedes. Note: Resend delivery mode must be enabled in `/admin/settings` for live email alerts (not `outbox_only`).
 - **Guest UI:** When `dateError` reports unavailability on `/rooms/[id]` or `/checkout/[id]`, render a compact **"Notify Me If Available"** inline form.
 - **Admin UI:** Add a **Waitlist** tab inside `/admin/inquiries` (or `/admin/calendar`) showing active demand signals by suite and dates.
 
@@ -86,11 +87,15 @@ Enable direct sales of prepaid Pender & Silk stay vouchers via Square with email
   - `square_payment_id text`
   - `status text NOT NULL DEFAULT 'active'` (`'pending' | 'active' | 'redeemed' | 'void'`)
   - `created_at timestamptz NOT NULL DEFAULT now()`
-- Create `public.gift_voucher_redemptions` ledger (`voucher_id`, `booking_id`, `amount_cents`, `created_at`) for atomic balance tracking and refund reversal.
+- Create `public.gift_voucher_redemptions` ledger (`voucher_id`, `booking_id`, `amount_cents`, `reversal_of_id`, `created_at`) for atomic balance tracking and refund reversal.
 
-### API & UI Touchpoints
+### API, Ledger Integrity & UI Touchpoints
 - **Storefront:** `/gift-cards` page with preset denominations (`CA$150`, `CA$250`, `CA$500`, custom) + recipient message + Square Web Payments SDK / Hosted Checkout.
-- **Checkout Integration:** Extend `src/lib/services/revenueUtils.ts` and `/api/payments/square/charge` to validate and apply a gift voucher code alongside or instead of promo codes, deducting `remaining_amount_cents` atomically on booking confirmation (and allowing `$0` Square bypass when a voucher covers 100% of the stay!).
+- **Atomic Redemption & Reversal (Required Safeguards):**
+  - Rate-limit voucher lookup/validation endpoints identically to `/api/bookings/lookup`.
+  - Deduct balance exclusively via an atomic Postgres RPC (`UPDATE gift_vouchers SET remaining_amount_cents = remaining_amount_cents - p_amount WHERE id = p_id AND status = 'active' AND remaining_amount_cents >= p_amount RETURNING remaining_amount_cents`) to eliminate TOCTOU double-spend races.
+  - Route `$0` full-voucher-covered checkouts through the **exact same booking-hold + `booking_payments` ledger pipeline** (with `method = 'gift_voucher'`) so availability constraints, rollups, and folios never drift.
+  - On cancellation or reschedule credit reversal, restore voucher-paid portions back to `gift_vouchers.remaining_amount_cents` (logged in `gift_voucher_redemptions`) rather than refunding cash to Square.
 - **Email:** Add `buildGiftVoucherEmail` in `src/lib/services/emailUtils.ts`.
 - **Admin UI:** Add a **Gift Vouchers** tab in `/admin/pricing` to view issued balances, void vouchers, or issue complimentary VIP vouchers.
 
@@ -108,12 +113,12 @@ Give the front desk a single view of returning guests, lifetime revenue, stay hi
   - `full_name text NOT NULL DEFAULT ''`
   - `phone text NOT NULL DEFAULT ''`
   - `vip_tier text NOT NULL DEFAULT 'standard'` (`'standard' | 'returning' | 'vip'`)
-  - `preferences_notes text NOT NULL DEFAULT ''` (allergies, favourite floor, celebration dates)
+  - `preferences_notes text NOT NULL DEFAULT ''` (allergies, favourite floor, celebration dates — treated as sensitive PII with strict admin-only RLS and no unauthenticated export)
   - `created_at timestamptz NOT NULL DEFAULT now()`
   - `updated_at timestamptz NOT NULL DEFAULT now()`
 
 ### Pure Aggregation & UI Touchpoints
-- **Utility:** `src/lib/services/guestCrmUtils.ts` (unit-tested) aggregating `bookings` + `guest_profiles` by normalized email to calculate total completed stays, upcoming stays, lifetime net spend (CAD), cancellation count, and most-booked suite.
+- **Utility:** `src/lib/services/guestCrmUtils.ts` (unit-tested) aggregating `bookings` + `guest_profiles` by normalized email to calculate total completed stays, upcoming stays, **lifetime net spend** (`SUM(amount_paid_cents - amount_refunded_cents)` in CAD, never gross), cancellation count, and most-booked suite.
 - **Admin Page:** `/admin/guests` (added to `AdminSidebar.tsx`) with search, VIP filter pills, inline preference/VIP-tier editing, and quick drill-down into past folios and reservations.
 
 ---
@@ -133,9 +138,12 @@ Allow families and small groups to reserve multiple suites—especially suites l
   - `created_at timestamptz NOT NULL DEFAULT now()`
 - Add `booking_group_id uuid REFERENCES public.booking_groups(id) ON DELETE SET NULL` to `public.bookings`.
 
-### UI & Payment Flow
+### UI, Transactional Holds & Payment Allocation Flow
 - Add a lightweight client **Stay Cart** drawer (`StayCartContext`) allowing guests on `/rooms` and `/rooms/[id]` (including a 1-click **"Book Both Adjoining Suites"** button on connected suites) to bundle 2–4 suites for shared dates.
-- Single Square Order listing each suite as its own itemized line group, creating atomic `bookings` holds linked by `booking_group_id` (rolling back all holds if any suite fails the Postgres `btree_gist` overlap check).
+- **Atomic Hold & Payment Allocation (Required Design Before Implementation):**
+  - Acquire all suite holds inside a single Postgres transaction RPC (`create_group_booking_holds`) so an exclusion-constraint (`23P01`) failure on any suite rolls back the entire group atomically rather than relying on best-effort cleanup.
+  - Define an explicit `booking_payments` allocation model (proportional per-suite ledger rows linked by a shared `square_payment_id` + `booking_group_id`) so partial single-suite cancellations, Square refunds, and `recomputeBookingRollup` remain accurate penny-for-penny.
+  - Specify upfront whether promo codes apply group-wide (prorated across suites) and ensure stay add-ons remain attached per suite.
 
 ---
 
@@ -145,8 +153,9 @@ Allow families and small groups to reserve multiple suites—especially suites l
 Deliver native English, Canadian French (`fr-CA`), and Traditional Chinese (`zh-Hant`) across the guest storefront—matching Pender & Silk's Vancouver Chinatown identity.
 
 ### Architecture
-- Cookie-based locale preference (`ps_locale` = `'en' | 'fr' | 'zh-Hant'`, defaulting to `'en'`, switchable via a compact header/footer selector without breaking existing URLs or SEO canonicals).
-- Typed dictionary modules under `src/lib/i18n/` (`en.ts`, `fr.ts`, `zh-Hant.ts`) with a lightweight `getDictionary(locale)` helper usable in both Server and Client Components.
+- **SEO-First Locale Routing:** Use locale-prefixed App Router routes (`/fr/...`, `/zh-Hant/...`, with English canonical at `/...`) plus `alternates.languages` (`hreflang="en-CA"`, `hreflang="fr-CA"`, `hreflang="zh-Hant"`, `x-default`) so search engines index translated pages natively; pair with an optional `ps_locale` cookie only for remembering a returning visitor's switcher choice.
+- Typed dictionary modules under `src/lib/i18n/` (`en.ts`, `fr.ts`, `zh-Hant.ts`) with a lightweight `getDictionary(locale)` helper usable in both Server and Client Components, and locale-aware `Intl.NumberFormat` / `Intl.DateTimeFormat` formatting.
+- Explicitly scope v1 to public storefront pages (Home, Suites, Suite Detail, Guide, Policies, Contact); keep Admin PMS, Square error responses, and transactional emails in English until localized email templates are added.
 - Optional localized suite content columns (`translations jsonb DEFAULT '{}'`) on `rooms` editable from `/admin/rooms/[id]/edit`.
 
 ---
@@ -154,5 +163,5 @@ Deliver native English, Canadian French (`fr-CA`), and Traditional Chinese (`zh-
 ## Verification Standards for Every Phase
 Before committing any phase to `main`:
 1. Pure domain logic lives in `*Utils.ts` with relative `.ts` imports and dedicated Node 22 native tests (`npm test`).
-2. Every new table/column has an idempotent migration in `supabase/migrations/` and matching fallback seed/backfill in `src/lib/localSupabaseAdapter.ts`.
-3. Zero ESLint errors, zero TypeScript errors (`npx tsc --noEmit`), and clean production compilation (`npm run build`).
+2. Every new table/column has an idempotent migration in `supabase/migrations/` and matching fallback seed/backfill in `src/lib/localSupabaseAdapter.ts` (consider refactoring `localSupabaseAdapter.ts` into smaller domain seed modules as phases grow).
+3. Zero ESLint errors, zero TypeScript errors (`npx tsc --noEmit`), and clean production compilation (`npm run build`), enforced automatically by `.github/workflows/ci.yml`.

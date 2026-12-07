@@ -727,10 +727,12 @@ function ManageBookingContent() {
                 </div>
               )}
 
-              {/* Verified Guest Review Submission */}
-              {["confirmed", "checked_in", "checked_out"].includes(
-                result.booking.status
-              ) && (
+              {/* Verified Guest Review Submission (opens on or after check-in date) */}
+              {(result.booking.status === "checked_out" ||
+                result.booking.status === "checked_in" ||
+                (result.booking.status === "confirmed" &&
+                  new Date().toISOString().slice(0, 10) >=
+                    result.booking.check_in.slice(0, 10))) && (
                 <div className="pt-4 border-t border-outline-variant">
                   <WriteReviewPanel
                     bookingId={result.booking.id}

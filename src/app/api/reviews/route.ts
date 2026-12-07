@@ -165,13 +165,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (
-      !["confirmed", "checked_in", "checked_out"].includes(
-        String(booking.status || "")
-      )
-    ) {
+    const bookingStatus = String(booking.status || "");
+    if (!["confirmed", "checked_in", "checked_out"].includes(bookingStatus)) {
       return NextResponse.json(
-        { error: "Reviews can only be submitted for confirmed or completed stays." },
+        {
+          error:
+            "Reviews can only be submitted for active or completed stays.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const checkInIso = String(booking.check_in || "").slice(0, 10);
+    const stayHasBegun =
+      bookingStatus === "checked_out" ||
+      bookingStatus === "checked_in" ||
+      (bookingStatus === "confirmed" && Boolean(checkInIso) && todayIso >= checkInIso);
+
+    if (!stayHasBegun) {
+      return NextResponse.json(
+        {
+          error:
+            "Verified reviews open on or after your check-in date once your stay has begun.",
+        },
         { status: 400 }
       );
     }
@@ -217,8 +234,9 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error || !created) {
+      console.error("Suite review insert error:", error?.message);
       return NextResponse.json(
-        { error: error?.message || "Could not save review." },
+        { error: "Could not save your review. Please try again shortly." },
         { status: 500 }
       );
     }
@@ -228,10 +246,9 @@ export async function POST(request: NextRequest) {
       review: normalizeReview(created as Record<string, unknown>),
     });
   } catch (err) {
+    console.error("Suite review route error:", err);
     return NextResponse.json(
-      {
-        error: err instanceof Error ? err.message : "Failed to submit review.",
-      },
+      { error: "Failed to submit review. Please try again shortly." },
       { status: 500 }
     );
   }

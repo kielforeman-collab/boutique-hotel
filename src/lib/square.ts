@@ -163,7 +163,8 @@ export function formatSquareError(err: unknown): {
   if (err instanceof Error) {
     return {
       code: "INTERNAL_ERROR",
-      message: err.message,
+      message:
+        "An unexpected payment error occurred. Please try again or contact the front desk.",
       statusCode: 500,
     };
   }

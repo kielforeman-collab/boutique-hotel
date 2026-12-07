@@ -69,7 +69,10 @@ describe("calendarUtils", () => {
     assert.equal(canTransitionBookingStatus("confirmed", "no_show"), true);
     assert.equal(canTransitionBookingStatus("checked_in", "checked_out"), true);
     assert.equal(canTransitionBookingStatus("no_show", "confirmed"), true);
+    assert.equal(canTransitionBookingStatus("cancelling", "confirmed"), true);
+    assert.equal(canTransitionBookingStatus("cancelling", "cancelled"), true);
 
+    assert.equal(canTransitionBookingStatus("cancelling", "checked_in"), false);
     assert.equal(canTransitionBookingStatus("confirmed", "checked_out"), false);
     assert.equal(canTransitionBookingStatus("cancelled", "checked_in"), false);
     assert.equal(canTransitionBookingStatus("checked_out", "no_show"), false);

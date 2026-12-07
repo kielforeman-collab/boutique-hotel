@@ -15,6 +15,7 @@ import {
 import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
 import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
 import { sendBookingConfirmationEmail } from "@/lib/services/emailService";
+import { issueSquareRefundsForAmount } from "@/lib/services/squareRefundService";
 import type { SelectedAddonSnapshot } from "@/lib/types/revenue";
 
 export const runtime = "nodejs";
@@ -65,6 +66,8 @@ export async function POST(request: NextRequest) {
       bookingId: String(booking.id),
       guestEmail: booking.guest_email ? String(booking.guest_email) : null,
     });
+    let actingUserId: string | null = null;
+    let isAdminUser = false;
 
     if (!isAuthorized) {
       try {
@@ -73,6 +76,7 @@ export async function POST(request: NextRequest) {
           data: { user },
         } = await supabase.auth.getUser();
         if (user) {
+          actingUserId = user.id;
           if (booking.user_id && String(booking.user_id) === user.id) {
             isAuthorized = true;
           } else {
@@ -81,7 +85,10 @@ export async function POST(request: NextRequest) {
               .select("role")
               .eq("id", user.id)
               .maybeSingle();
-            if (profile?.role === "admin") isAuthorized = true;
+            if (profile?.role === "admin") {
+              isAuthorized = true;
+              isAdminUser = true;
+            }
           }
         }
       } catch {
@@ -193,10 +200,17 @@ export async function POST(request: NextRequest) {
     const previousTotalCents =
       Number(booking.amount_total_cents || 0) ||
       Math.round(Number(booking.total_price || 0) * 100);
-    const paidCents = Number(booking.amount_paid_cents || 0);
+    const netPaidCents = Math.max(
+      0,
+      Number(booking.amount_paid_cents || 0) -
+        Number(booking.amount_refunded_cents || 0)
+    );
     const priceDeltaCents = pricing.totalCents - previousTotalCents;
-    const newRemainingBalanceCents = Math.max(0, pricing.totalCents - paidCents);
-    const creditDueCents = Math.max(0, paidCents - pricing.totalCents);
+    const newRemainingBalanceCents = Math.max(
+      0,
+      pricing.totalCents - netPaidCents
+    );
+    const creditDueCents = Math.max(0, netPaidCents - pricing.totalCents);
 
     if (previewOnly) {
       return NextResponse.json({
@@ -210,7 +224,7 @@ export async function POST(request: NextRequest) {
         previousTotalCents,
         newTotalCents: pricing.totalCents,
         priceDeltaCents,
-        paidCents,
+        paidCents: netPaidCents,
         newRemainingBalanceCents,
         creditDueCents,
       });
@@ -246,10 +260,34 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
+      console.error("Reschedule booking update error:", updateErr.message);
       return NextResponse.json(
-        { error: updateErr.message || "Could not reschedule reservation." },
+        { error: "Could not reschedule reservation. Please try again." },
         { status: 500 }
       );
+    }
+
+    // Automatically refund any overpayment credit back to the original Square card
+    let refundedCreditCents = 0;
+    let pendingCreditCents = creditDueCents;
+    if (creditDueCents > 0) {
+      try {
+        const refundResult = await issueSquareRefundsForAmount({
+          bookingId: String(booking.id),
+          targetRefundCents: creditDueCents,
+          reason: `Reschedule rate adjustment (${checkIn} to ${checkOut})`,
+          initiatedBy: actingUserId,
+          isAdminOverride: isAdminUser,
+          idempotencyScope: `reschedule:${nowIso}:${checkIn}:${checkOut}`,
+        });
+        refundedCreditCents = refundResult.totalRefundedThisCall;
+        pendingCreditCents = Math.max(0, creditDueCents - refundedCreditCents);
+      } catch (refundErr) {
+        console.error(
+          "Reschedule overpayment auto-refund failed; front desk follow-up needed:",
+          refundErr
+        );
+      }
     }
 
     await recomputeBookingRollup(String(booking.id));
@@ -272,15 +310,13 @@ export async function POST(request: NextRequest) {
       priceDeltaCents,
       newRemainingBalanceCents,
       creditDueCents,
+      refundedCreditCents,
+      pendingCreditCents,
     });
   } catch (err) {
+    console.error("Reschedule booking route error:", err);
     return NextResponse.json(
-      {
-        error:
-          err instanceof Error
-            ? err.message
-            : "Unable to reschedule reservation.",
-      },
+      { error: "Unable to reschedule reservation. Please try again shortly." },
       { status: 500 }
     );
   }

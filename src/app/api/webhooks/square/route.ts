@@ -77,6 +77,9 @@ async function verifyAgainstConfiguredSecrets(
 }
 
 export async function POST(request: NextRequest) {
+  let claimedEventId: string | null = null;
+  let adminClient: ReturnType<typeof createAdminClient> | null = null;
+
   try {
     const rawBody = await request.text();
     const signatureHeader =
@@ -119,8 +122,9 @@ export async function POST(request: NextRequest) {
     }
 
     const admin = createAdminClient();
+    adminClient = admin;
 
-    // Idempotency check: record event_id first; fail closed (500) on DB error so Square retries
+    // Idempotency guard: claim event_id as "received" before processing; mark "processed" only after success.
     const { data: insertedEvent, error: insertError } = await admin
       .from("square_webhook_events")
       .upsert(
@@ -129,7 +133,7 @@ export async function POST(request: NextRequest) {
           event_type: eventType,
           merchant_id: event.merchant_id ?? null,
           payload: event,
-          status: "processed",
+          status: "received",
         },
         { onConflict: "event_id", ignoreDuplicates: true }
       )
@@ -147,6 +151,7 @@ export async function POST(request: NextRequest) {
     if (!insertedEvent) {
       return NextResponse.json({ received: true, duplicate: true });
     }
+    claimedEventId = eventId;
 
     let affectedBookingId: string | null = null;
 
@@ -365,9 +370,25 @@ export async function POST(request: NextRequest) {
       revalidatePath("/admin/bookings");
     }
 
+    await admin
+      .from("square_webhook_events")
+      .update({ status: "processed" })
+      .eq("event_id", eventId);
+
     return NextResponse.json({ received: true });
   } catch (err) {
     console.error("Square webhook handler error:", err);
+    if (claimedEventId && adminClient) {
+      try {
+        await adminClient
+          .from("square_webhook_events")
+          .delete()
+          .eq("event_id", claimedEventId)
+          .eq("status", "received");
+      } catch (cleanupErr) {
+        console.error("Webhook claim rollback error:", cleanupErr);
+      }
+    }
     return NextResponse.json(
       { error: "Webhook processing failed." },
       { status: 500 }

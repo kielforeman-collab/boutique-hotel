@@ -45,8 +45,7 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: 'https',
-        // ده الدومين بتاع سوبابيز الخاص بيك اللي كان مطلع الخطأ
-        hostname: 'njsqnvksvmrkrgywrpqr.supabase.co',
+        hostname: '*.supabase.co',
         port: '',
         pathname: '/storage/v1/object/public/**',
       },

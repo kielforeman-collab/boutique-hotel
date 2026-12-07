@@ -67,45 +67,89 @@ export async function POST(request: NextRequest) {
     }
 
     const admin = createAdminClient();
-    const [bookingsRes, usersRes, settings] = await Promise.all([
+    const cleanedCode = confirmationCode
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "");
+    const canonicalCode = cleanedCode.startsWith("PS-")
+      ? cleanedCode
+      : cleanedCode.length === 6
+        ? `PS-${cleanedCode}`
+        : cleanedCode;
+
+    const selectCols = "*, rooms(id, name, slug, category, image_url)";
+    const [byCodeRes, settings] = await Promise.all([
       admin
         .from("bookings")
-        .select("*, rooms(id, name, slug, category, image_url)")
-        .order("created_at", { ascending: false }),
-      admin.auth.admin.listUsers({ perPage: 500 }),
+        .select(selectCols)
+        .eq("confirmation_code", canonicalCode)
+        .maybeSingle(),
       getPublicHotelSettings(),
     ]);
 
-    if (bookingsRes.error) {
+    if (byCodeRes.error) {
+      console.error("Booking lookup by code error:", byCodeRes.error.message);
       return NextResponse.json(
         { error: "Unable to look up reservation right now." },
         { status: 500 }
       );
     }
 
-    const userEmailById = new Map<string, string>();
-    for (const u of usersRes.data?.users ?? []) {
-      if (u.id && u.email) {
-        userEmailById.set(u.id, normalizeGuestEmail(u.email));
+    const candidates: Array<Record<string, unknown>> = [];
+    if (byCodeRes.data) {
+      candidates.push(byCodeRes.data as Record<string, unknown>);
+    } else {
+      // Fallback: email-scoped indexed lookup (handles legacy bookings without confirmation_code)
+      const { data: byEmailRows, error: byEmailErr } = await admin
+        .from("bookings")
+        .select(selectCols)
+        .eq("guest_email", normalizedEmail)
+        .order("created_at", { ascending: false })
+        .limit(50);
+
+      if (byEmailErr) {
+        console.error("Booking lookup by email error:", byEmailErr.message);
+        return NextResponse.json(
+          { error: "Unable to look up reservation right now." },
+          { status: 500 }
+        );
+      }
+      for (const row of (byEmailRows ?? []) as Array<Record<string, unknown>>) {
+        candidates.push(row);
       }
     }
 
-    const match = (
-      (bookingsRes.data ?? []) as Array<Record<string, unknown>>
-    ).find((b) => {
-      const storedEmail =
-        String(b.guest_email || "") ||
-        (b.user_id ? userEmailById.get(String(b.user_id)) || "" : "");
-      return bookingMatchesGuestLookup({
-        bookingId: String(b.id),
-        confirmationCode: b.confirmation_code
-          ? String(b.confirmation_code)
-          : null,
-        bookingEmail: storedEmail,
-        inputCode: confirmationCode,
-        inputEmail: normalizedEmail,
-      });
-    });
+    let match: Record<string, unknown> | undefined;
+    for (const candidate of candidates) {
+      let storedEmail = String(candidate.guest_email || "");
+      if (!storedEmail && candidate.user_id) {
+        try {
+          const { data: userRes } = await admin.auth.admin.getUserById(
+            String(candidate.user_id)
+          );
+          if (userRes?.user?.email) {
+            storedEmail = normalizeGuestEmail(userRes.user.email);
+          }
+        } catch {
+          storedEmail = "";
+        }
+      }
+
+      if (
+        bookingMatchesGuestLookup({
+          bookingId: String(candidate.id),
+          confirmationCode: candidate.confirmation_code
+            ? String(candidate.confirmation_code)
+            : null,
+          bookingEmail: storedEmail,
+          inputCode: confirmationCode,
+          inputEmail: normalizedEmail,
+        })
+      ) {
+        match = candidate;
+        break;
+      }
+    }
 
     if (!match) {
       return NextResponse.json(

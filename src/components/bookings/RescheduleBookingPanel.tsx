@@ -92,9 +92,21 @@ export default function RescheduleBookingPanel({
         toast.error(json.error || "Could not update stay dates.");
         return;
       }
-      toast.success(
-        `Reservation rescheduled to ${checkIn} → ${checkOut}. Updated confirmation emailed!`
-      );
+      const refundedCents = Number(json.refundedCreditCents || 0);
+      const pendingCents = Number(json.pendingCreditCents || 0);
+      if (refundedCents > 0) {
+        toast.success(
+          `Reservation rescheduled to ${checkIn} → ${checkOut}. Overpayment credit of ${formatCurrency(refundedCents, currency)} has been automatically refunded to your card.`
+        );
+      } else if (pendingCents > 0) {
+        toast.success(
+          `Reservation rescheduled to ${checkIn} → ${checkOut}. Our front desk has been notified to complete your ${formatCurrency(pendingCents, currency)} credit refund.`
+        );
+      } else {
+        toast.success(
+          `Reservation rescheduled to ${checkIn} → ${checkOut}. Updated confirmation emailed!`
+        );
+      }
       setOpen(false);
       setPreview(null);
       onRescheduled();
@@ -242,8 +254,8 @@ export default function RescheduleBookingPanel({
             <p className="font-body text-xs text-on-surface-variant">
               Your new stay is{" "}
               <strong>{formatCurrency(preview.creditDueCents, currency)}</strong>{" "}
-              less than already paid—our front desk will issue the credit refund
-              to your original Square card.
+              less than already paid—confirming will automatically refund the
+              credit difference to your original Square card.
             </p>
           )}
 

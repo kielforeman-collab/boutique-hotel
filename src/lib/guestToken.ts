@@ -1,20 +1,47 @@
 import "server-only";
 
 import crypto from "node:crypto";
+import { isLocalDevMode } from "@/lib/localDevMode";
 import { normalizeGuestEmail } from "@/lib/services/guestBookingUtils";
 
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
+let warnedServiceKeyFallback = false;
+
 function getGuestTokenSecret(): Buffer {
-  const raw =
-    process.env.GUEST_TOKEN_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    "pender-and-silk-local-dev-guest-secret-v1";
-  return crypto
-    .createHash("sha256")
-    .update(`pender-and-silk:guest-token:${raw}`)
-    .digest();
+  const dedicated = process.env.GUEST_TOKEN_SECRET?.trim();
+  if (dedicated) {
+    return crypto
+      .createHash("sha256")
+      .update(`pender-and-silk:guest-token:v2:${dedicated}`)
+      .digest();
+  }
+
+  // Never fall back to public anon key or hardcoded repo literals outside explicit Local Dev Mode.
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (serviceKey) {
+    if (!warnedServiceKeyFallback) {
+      warnedServiceKeyFallback = true;
+      console.warn(
+        "GUEST_TOKEN_SECRET is not set; temporarily deriving guest token HMAC key from SUPABASE_SERVICE_ROLE_KEY. Set an independent 32-byte GUEST_TOKEN_SECRET in production."
+      );
+    }
+    return crypto
+      .createHash("sha256")
+      .update(`pender-and-silk:guest-token:svc-fallback:${serviceKey}`)
+      .digest();
+  }
+
+  if (isLocalDevMode()) {
+    return crypto
+      .createHash("sha256")
+      .update("pender-and-silk:local-dev-only-guest-secret-v2")
+      .digest();
+  }
+
+  throw new Error(
+    "Missing GUEST_TOKEN_SECRET environment variable. Generate one with `openssl rand -hex 32`."
+  );
 }
 
 function hmacSign(payload: string): string {
@@ -27,7 +54,7 @@ function hmacSign(payload: string): string {
 /**
  * Signs a stateless, time-limited HMAC token scoped to a single (bookingId, guestEmail).
  * Allows guests who booked without OAuth to view receipts, pay remaining balances,
- * or cancel their own booking without exposing any IDOR surface.
+ * reschedule, or cancel their own booking without exposing any IDOR surface.
  */
 export function signGuestBookingToken(params: {
   bookingId: string;

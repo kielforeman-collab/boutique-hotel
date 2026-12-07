@@ -183,8 +183,11 @@ export async function transitionBookingStatus(input: unknown) {
       };
     }
 
-    // Reinstating a no_show -> confirmed must verify the dates were not re-booked
-    if (currentStatus === "no_show" && nextStatus === "confirmed") {
+    // Reinstating a no_show or stuck cancelling -> confirmed must verify the dates were not re-booked
+    if (
+      (currentStatus === "no_show" || currentStatus === "cancelling") &&
+      nextStatus === "confirmed"
+    ) {
       const avail = await checkSuiteAvailability({
         roomId: String(booking.room_id),
         checkIn: String(booking.check_in).slice(0, 10),
@@ -213,6 +216,9 @@ export async function transitionBookingStatus(input: unknown) {
       patch.checked_out_at = nowIso;
     } else if (nextStatus === "no_show") {
       patch.no_show_at = nowIso;
+      patch.expires_at = null;
+    } else if (nextStatus === "cancelled") {
+      patch.cancelled_at = nowIso;
       patch.expires_at = null;
     } else if (nextStatus === "confirmed") {
       patch.expires_at = null;
