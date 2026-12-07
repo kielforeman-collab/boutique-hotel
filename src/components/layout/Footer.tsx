@@ -53,6 +53,12 @@ export default async function Footer() {
               Chinatown
             </Link>
             <Link
+              href="/gift-cards"
+              className="font-body text-body-sm text-inverse-on-surface hover:text-inverse-primary transition-colors duration-150"
+            >
+              Gift Cards
+            </Link>
+            <Link
               href="/manage-booking"
               className="font-body text-body-sm text-inverse-on-surface hover:text-inverse-primary transition-colors duration-150"
             >

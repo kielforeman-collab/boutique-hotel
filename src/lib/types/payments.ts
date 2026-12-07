@@ -115,7 +115,7 @@ export interface BookingPaymentRecord {
   id: string;
   booking_id: string;
   kind: "deposit" | "full" | "balance";
-  method: "square_web" | "square_checkout_link" | "property_manual";
+  method: "square_web" | "square_checkout_link" | "property_manual" | "gift_voucher";
   status:
     | "pending"
     | "completed"

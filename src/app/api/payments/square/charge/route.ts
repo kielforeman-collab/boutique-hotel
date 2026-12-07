@@ -31,6 +31,12 @@ import {
   lookupPromoCode,
 } from "@/lib/services/revenueService";
 import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
+import {
+  lookupGiftVoucherByCode,
+  redeemGiftVoucherAtomically,
+  restoreGiftVouchersForBooking,
+} from "@/lib/services/voucherService";
+import { evaluateGiftVoucherApplication } from "@/lib/services/voucherUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
 
 export const runtime = "nodejs";
@@ -45,9 +51,10 @@ const ChargeRequestSchema = z.object({
     .default("flexible"),
   bookingSourceCode: z.string().trim().max(40).optional(),
   promoCode: z.string().trim().max(40).optional(),
+  voucherCode: z.string().trim().max(32).optional(),
   addonIds: z.array(z.string().min(1)).max(20).optional().default([]),
   guestDetails: GuestDetailsSchema.optional(),
-  sourceId: z.string().min(1),
+  sourceId: z.string().min(1).optional(),
   verificationToken: z.string().optional(),
   idempotencyKey: z.string().uuid(),
 });
@@ -61,6 +68,7 @@ function getClientIp(request: NextRequest): string {
 export async function POST(request: NextRequest) {
   let createdBookingId: string | null = null;
   let createdPaymentRowId: string | null = null;
+  let redeemedVoucherCents = 0;
 
   try {
     const body = await request.json();
@@ -80,6 +88,7 @@ export async function POST(request: NextRequest) {
       ratePlan,
       bookingSourceCode,
       promoCode,
+      voucherCode,
       addonIds,
       guestDetails,
       sourceId,
@@ -325,6 +334,37 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: dynamic.promoError }, { status: 400 });
     }
 
+    // Optional Gift Voucher evaluation (supports both partial split-tender and $0 Square bypass)
+    let voucherRecord = null as Awaited<
+      ReturnType<typeof lookupGiftVoucherByCode>
+    >;
+    let voucherAppliedCents = 0;
+    let cardChargeCents = pricing.chargeNowCents;
+
+    if (voucherCode) {
+      voucherRecord = await lookupGiftVoucherByCode(voucherCode);
+      const evalResult = evaluateGiftVoucherApplication({
+        voucher: voucherRecord,
+        chargeNowCents: pricing.chargeNowCents,
+        currency: pricing.currency,
+      });
+      if (!evalResult.valid) {
+        return NextResponse.json(
+          { error: evalResult.error || "Invalid gift voucher." },
+          { status: 400 }
+        );
+      }
+      voucherAppliedCents = evalResult.appliedCents;
+      cardChargeCents = evalResult.remainingCardChargeCents;
+    }
+
+    if (cardChargeCents > 0 && !sourceId) {
+      return NextResponse.json(
+        { error: "Payment card token is required to cover the remaining balance." },
+        { status: 400 }
+      );
+    }
+
     const holdExpiresAt = new Date(
       Date.now() + config.settings.hold_ttl_minutes * 60 * 1000
     ).toISOString();
@@ -403,8 +443,75 @@ export async function POST(request: NextRequest) {
 
     createdBookingId = booking.id;
 
-    // 5. Insert pending booking_payments ledger row
     const paymentKind = pricing.paymentPlan === "full" ? "full" : "deposit";
+
+    // 4b. Atomically redeem gift voucher (if applied) into the unified booking_payments ledger
+    if (voucherRecord && voucherAppliedCents > 0) {
+      const redeemRes = await redeemGiftVoucherAtomically({
+        voucherId: voucherRecord.id,
+        bookingId: booking.id,
+        amountCents: voucherAppliedCents,
+        note: `Applied to reservation ${confirmationCode}`,
+      });
+      if (!redeemRes.ok) {
+        throw new Error(
+          "This gift voucher no longer has sufficient balance. Please refresh and try again."
+        );
+      }
+      redeemedVoucherCents = voucherAppliedCents;
+
+      const voucherLedgerKey =
+        cardChargeCents === 0 ? idempotencyKey : crypto.randomUUID();
+      await admin.from("booking_payments").insert({
+        booking_id: booking.id,
+        kind: paymentKind,
+        method: "gift_voucher",
+        status: "completed",
+        currency: pricing.currency,
+        amount_cents: voucherAppliedCents,
+        idempotency_key: voucherLedgerKey,
+        card_brand: "GIFT_VOUCHER",
+        card_last_4: voucherRecord.code.slice(-4),
+        paid_at: new Date().toISOString(),
+      });
+    }
+
+    // 4c. $0 Square Bypass when gift voucher covers 100% of due-today amount
+    if (cardChargeCents === 0 && redeemedVoucherCents > 0) {
+      const updatedBooking = await recomputeBookingRollup(booking.id);
+      const guestToken = signGuestBookingToken({
+        bookingId: booking.id,
+        guestEmail: resolvedEmail,
+      });
+
+      revalidatePath("/profile");
+      revalidatePath("/admin/dashboard");
+      revalidatePath("/admin/bookings");
+      revalidatePath("/admin/pricing");
+
+      return NextResponse.json({
+        success: true,
+        bookingId: booking.id,
+        confirmationCode,
+        guestToken,
+        status: updatedBooking?.status ?? "confirmed",
+        paymentStatus:
+          updatedBooking?.payment_status ??
+          (paymentKind === "full" ? "paid" : "deposit_paid"),
+        amountPaidCents: redeemedVoucherCents,
+        voucherAppliedCents: redeemedVoucherCents,
+        remainingBalanceCents: Math.max(
+          0,
+          pricing.totalCents - redeemedVoucherCents
+        ),
+        currency: pricing.currency,
+        receiptUrl: null,
+        cardBrand: "GIFT_VOUCHER",
+        cardLast4: voucherRecord?.code.slice(-4) ?? null,
+      });
+    }
+
+    // 5. Insert pending Square booking_payments ledger row for remaining card balance
     const { data: paymentRow, error: paymentRowError } = await admin
       .from("booking_payments")
       .insert({
@@ -413,7 +520,7 @@ export async function POST(request: NextRequest) {
         method: "square_web",
         status: "pending",
         currency: pricing.currency,
-        amount_cents: pricing.chargeNowCents,
+        amount_cents: cardChargeCents,
         idempotency_key: idempotencyKey,
       })
       .select("*")
@@ -427,52 +534,59 @@ export async function POST(request: NextRequest) {
 
     createdPaymentRowId = paymentRow.id;
 
-    // 6. Create itemized Square Order (CAD + separate tax & fee line items)
-    const orderInput = buildSquareOrderInput({
-      locationId: config.locationId,
-      referenceId: booking.id,
-      currency: pricing.currency,
-      roomName: room.name,
-      checkIn,
-      checkOut,
-      lineItems: pricing.chargeNowLineItems,
-      note:
-        paymentKind === "deposit"
-          ? `1-Night Deposit (${confirmationCode} · ${checkIn} to ${checkOut})`
-          : `Full Stay Payment (${confirmationCode} · ${checkIn} to ${checkOut})`,
-    });
+    // 6. Create itemized Square Order (for full card charge) or net remaining balance order (split-tender with gift voucher)
+    let squareOrderId: string | undefined;
+    if (voucherAppliedCents === 0) {
+      const orderInput = buildSquareOrderInput({
+        locationId: config.locationId,
+        referenceId: booking.id,
+        currency: pricing.currency,
+        roomName: room.name,
+        checkIn,
+        checkOut,
+        lineItems: pricing.chargeNowLineItems,
+        note:
+          paymentKind === "deposit"
+            ? `1-Night Deposit (${confirmationCode} · ${checkIn} to ${checkOut})`
+            : `Full Stay Payment (${confirmationCode} · ${checkIn} to ${checkOut})`,
+      });
 
-    const orderRes = await squareClient.orders.create({
-      idempotencyKey: crypto.randomUUID(),
-      order: orderInput,
-    });
+      const orderRes = await squareClient.orders.create({
+        idempotencyKey: crypto.randomUUID(),
+        order: orderInput,
+      });
 
-    const squareOrderId = orderRes.order?.id;
-    if (!squareOrderId) {
-      throw new Error("Square did not return an order ID.");
+      squareOrderId = orderRes.order?.id;
+      if (!squareOrderId) {
+        throw new Error("Square did not return an order ID.");
+      }
+
+      await admin
+        .from("booking_payments")
+        .update({ square_order_id: squareOrderId })
+        .eq("id", paymentRow.id);
     }
-
-    await admin
-      .from("booking_payments")
-      .update({ square_order_id: squareOrderId })
-      .eq("id", paymentRow.id);
 
     // 7. Capture payment via Square Payments API v46+
     const paymentRes = await squareClient.payments.create({
-      sourceId,
+      sourceId: sourceId!,
       idempotencyKey,
       orderId: squareOrderId,
       locationId: config.locationId,
       referenceId: booking.id,
       amountMoney: {
-        amount: BigInt(pricing.chargeNowCents),
+        amount: BigInt(cardChargeCents),
         currency: pricing.currency.toUpperCase() as Square.Currency,
       },
       buyerEmailAddress: resolvedEmail,
       verificationToken: verificationToken || undefined,
       note: `${confirmationCode} — ${room.name} (${checkIn} to ${checkOut}) — ${
-        paymentKind === "deposit" ? "1-Night Deposit" : "Full Stay"
-      }`,
+        voucherAppliedCents > 0
+          ? `Card Balance after Voucher ${voucherRecord?.code ?? ""}`
+          : paymentKind === "deposit"
+            ? "1-Night Deposit"
+            : "Full Stay"
+      }`.slice(0, 490),
       autocomplete: true,
     });
 
@@ -483,17 +597,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const paidCents =
-      bigIntToNumber(sqPayment.amountMoney?.amount) || pricing.chargeNowCents;
+    const cardPaidCents =
+      bigIntToNumber(sqPayment.amountMoney?.amount) || cardChargeCents;
+    const totalPaidNowCents = cardPaidCents + redeemedVoucherCents;
 
     // 8. Finalize ledger row & booking rollup
     await admin
       .from("booking_payments")
       .update({
         status: "completed",
-        amount_cents: paidCents,
+        amount_cents: cardPaidCents,
         square_payment_id: sqPayment.id,
-        square_order_id: sqPayment.orderId ?? squareOrderId,
+        square_order_id: sqPayment.orderId ?? squareOrderId ?? null,
         receipt_url: sqPayment.receiptUrl ?? null,
         card_brand: sqPayment.cardDetails?.card?.cardBrand ?? null,
         card_last_4: sqPayment.cardDetails?.card?.last4 ?? null,
@@ -511,6 +626,9 @@ export async function POST(request: NextRequest) {
     revalidatePath("/profile");
     revalidatePath("/admin/dashboard");
     revalidatePath("/admin/bookings");
+    if (redeemedVoucherCents > 0) {
+      revalidatePath("/admin/pricing");
+    }
 
     return NextResponse.json({
       success: true,
@@ -521,17 +639,37 @@ export async function POST(request: NextRequest) {
       paymentStatus:
         updatedBooking?.payment_status ??
         (paymentKind === "full" ? "paid" : "deposit_paid"),
-      amountPaidCents: paidCents,
-      remainingBalanceCents: Math.max(0, pricing.totalCents - paidCents),
+      amountPaidCents: totalPaidNowCents,
+      voucherAppliedCents: redeemedVoucherCents,
+      remainingBalanceCents: Math.max(0, pricing.totalCents - totalPaidNowCents),
       currency: pricing.currency,
       receiptUrl: sqPayment.receiptUrl ?? null,
       cardBrand: sqPayment.cardDetails?.card?.cardBrand ?? null,
       cardLast4: sqPayment.cardDetails?.card?.last4 ?? null,
     });
   } catch (err) {
-    // Release the room hold immediately on payment decline/failure
+    // Release the room hold and restore any redeemed gift voucher immediately on payment decline/failure
     if (createdPaymentRowId || createdBookingId) {
       const admin = createAdminClient();
+      if (createdBookingId && redeemedVoucherCents > 0) {
+        try {
+          await restoreGiftVouchersForBooking({
+            bookingId: createdBookingId,
+            targetRestoreCents: redeemedVoucherCents,
+            note: "Automatic rollback after card payment decline",
+          });
+          await admin
+            .from("booking_payments")
+            .update({
+              status: "canceled",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("booking_id", createdBookingId)
+            .eq("method", "gift_voucher");
+        } catch (restoreErr) {
+          console.error("Failed to restore gift voucher on payment decline:", restoreErr);
+        }
+      }
       if (createdPaymentRowId) {
         await admin
           .from("booking_payments")

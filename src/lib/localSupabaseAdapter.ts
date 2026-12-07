@@ -33,6 +33,8 @@ interface LocalDbSchema {
   guest_inquiries: Array<Record<string, unknown>>;
   suite_reviews: Array<Record<string, unknown>>;
   availability_waitlist: Array<Record<string, unknown>>;
+  gift_vouchers: Array<Record<string, unknown>>;
+  gift_voucher_redemptions: Array<Record<string, unknown>>;
 }
 
 type TableName = keyof LocalDbSchema;
@@ -482,6 +484,25 @@ function createInitialDb(): LocalDbSchema {
     email_logs: [],
     guest_inquiries: [],
     availability_waitlist: [],
+    gift_vouchers: [
+      {
+        id: "88888888-8888-4888-8888-888888888801",
+        code: "GIFT-PS-SAMPLE",
+        initial_amount_cents: 25000,
+        remaining_amount_cents: 25000,
+        currency: "CAD",
+        purchaser_name: "Pender & Silk Concierge",
+        purchaser_email: "concierge@penderandsilk.ca",
+        recipient_name: "Local Test Guest",
+        recipient_email: "guest@penderandsilk.local",
+        personal_message: "Welcome to 142 East Pender Street.",
+        square_payment_id: null,
+        status: "active",
+        created_at: now,
+        updated_at: now,
+      },
+    ],
+    gift_voucher_redemptions: [],
     suite_reviews: [
       {
         id: "77777777-7777-4777-8777-777777777701",
@@ -594,6 +615,8 @@ function readDb(): LocalDbSchema {
       guest_inquiries: parsed.guest_inquiries ?? [],
       suite_reviews: parsed.suite_reviews ?? defaults.suite_reviews,
       availability_waitlist: parsed.availability_waitlist ?? [],
+      gift_vouchers: parsed.gift_vouchers ?? defaults.gift_vouchers,
+      gift_voucher_redemptions: parsed.gift_voucher_redemptions ?? [],
     };
   } catch {
     return createInitialDb();

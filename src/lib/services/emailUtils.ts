@@ -636,3 +636,77 @@ export function buildWaitlistAvailableEmail(
 
   return { subject, html, text };
 }
+
+export interface GiftVoucherEmailContext {
+  hotelName: string;
+  hotelAddress: string;
+  hotelPhone: string;
+  hotelEmail: string;
+  code: string;
+  amountCents: number;
+  currency: string;
+  purchaserName: string;
+  recipientName: string;
+  personalMessage?: string;
+  roomsUrl: string;
+}
+
+export function buildGiftVoucherEmail(
+  ctx: GiftVoucherEmailContext
+): RenderedEmail {
+  const safeRecipient = escapeEmailHtml(ctx.recipientName || "Guest");
+  const safePurchaser = escapeEmailHtml(ctx.purchaserName || ctx.hotelName);
+  const safeCode = escapeEmailHtml(ctx.code);
+  const formattedAmount = formatMoney(ctx.amountCents, ctx.currency);
+
+  const messageBlock = ctx.personalMessage?.trim()
+    ? `<div style="margin:0 0 20px 0;padding:16px;border-left:3px solid #A43C22;background-color:#EFF1F0;font-size:14px;line-height:22px;color:#191C1C;font-style:italic;">
+        &ldquo;${escapeEmailHtml(ctx.personalMessage.trim())}&rdquo;
+        <div style="margin-top:8px;font-style:normal;font-size:12px;color:#44474D;">— ${safePurchaser}</div>
+      </div>`
+    : "";
+
+  const bodyHtml = `
+    <p style="margin:0 0 16px 0;font-size:15px;line-height:24px;color:#44474D;">
+      Dear ${safeRecipient}, ${safePurchaser} has gifted you a digital stay certificate to <strong>${escapeEmailHtml(ctx.hotelName)}</strong>.
+    </p>
+    ${messageBlock}
+    <div style="margin:0 0 22px 0;padding:22px;border-radius:8px;background-color:#0D1E34;color:#FFFFFF;text-align:center;">
+      <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#FFDAD2;margin-bottom:6px;">Digital Stay Voucher</div>
+      <div style="font-size:28px;font-weight:600;margin-bottom:10px;">${escapeEmailHtml(formattedAmount)}</div>
+      <div style="display:inline-block;padding:8px 18px;border-radius:6px;background-color:#23334A;font-family:monospace;font-size:16px;letter-spacing:1.5px;color:#FFFFFF;">${safeCode}</div>
+    </div>
+    <p style="margin:0 0 18px 0;font-size:13px;line-height:20px;color:#44474D;">
+      Enter code <strong>${safeCode}</strong> at checkout to apply your voucher toward any suite reservation. Any unused balance remains saved on your code for future stays.
+    </p>
+    <div style="margin-top:18px;">
+      <a href="${escapeEmailHtml(ctx.roomsUrl)}" style="display:inline-block;background-color:#A43C22;color:#FFFFFF;text-decoration:none;padding:12px 26px;border-radius:9999px;font-size:14px;font-weight:600;">Explore Suites &amp; Redeem</a>
+    </div>
+  `;
+
+  const subject = `You've Received a ${formattedAmount} ${ctx.hotelName} Gift Voucher (${ctx.code})`;
+  const html = wrapEditorialShell({
+    hotelName: ctx.hotelName,
+    hotelAddress: ctx.hotelAddress,
+    hotelPhone: ctx.hotelPhone,
+    hotelEmail: ctx.hotelEmail,
+    preheader: `${ctx.purchaserName} gifted you a ${formattedAmount} stay voucher at ${ctx.hotelName}.`,
+    eyebrow: "Digital Stay Certificate",
+    heading: `A Gift Stay Awaits You`,
+    bodyHtml,
+  });
+
+  const text = [
+    `${ctx.hotelName} — Digital Stay Voucher`,
+    `For: ${ctx.recipientName}`,
+    `From: ${ctx.purchaserName}`,
+    `Value: ${formattedAmount}`,
+    `Voucher Code: ${ctx.code}`,
+    ctx.personalMessage ? `Message: "${ctx.personalMessage}"` : "",
+    `Redeem at checkout: ${ctx.roomsUrl}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return { subject, html, text };
+}

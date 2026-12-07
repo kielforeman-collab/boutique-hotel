@@ -145,10 +145,19 @@ function CheckoutPageContent() {
   );
   const [specialRequests, setSpecialRequests] = useState("");
 
-  // Promo code & curated stay add-ons
+  // Promo code, gift voucher & curated stay add-ons
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromoCode, setAppliedPromoCode] = useState("");
+  const [voucherInput, setVoucherInput] = useState("");
+  const [appliedVoucher, setAppliedVoucher] = useState<{
+    code: string;
+    availableBalanceCents: number;
+    currency: string;
+  } | null>(null);
+  const [voucherError, setVoucherError] = useState<string | null>(null);
+  const [checkingVoucher, setCheckingVoucher] = useState(false);
+  const [redeemingVoucherOnly, setRedeemingVoucherOnly] = useState(false);
   const addonQueryKey = selectedAddonIds.join(",");
 
   const [data, setData] = useState<AvailabilityResponse | null>(null);
@@ -172,6 +181,50 @@ function CheckoutPageContent() {
     if (!cleaned) {
       toast.info("Promo code cleared.");
     }
+  };
+
+  const handleApplyVoucher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = voucherInput.trim().toUpperCase();
+    if (!cleaned) {
+      setAppliedVoucher(null);
+      setVoucherError(null);
+      return;
+    }
+    setVoucherError(null);
+    setCheckingVoucher(true);
+    try {
+      const res = await fetch("/api/gift-vouchers/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: cleaned,
+          chargeNowCents: data?.pricing?.chargeNowCents ?? 0,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.valid) {
+        setAppliedVoucher(null);
+        setVoucherError(json.error || "Invalid gift voucher code.");
+        return;
+      }
+      setAppliedVoucher({
+        code: json.code,
+        availableBalanceCents: Number(json.availableBalanceCents || 0),
+        currency: String(json.currency || "CAD"),
+      });
+      toast.success(`Gift voucher ${json.code} applied!`);
+    } catch {
+      setVoucherError("Could not validate gift voucher right now.");
+    } finally {
+      setCheckingVoucher(false);
+    }
+  };
+
+  const handleClearVoucher = () => {
+    setVoucherInput("");
+    setAppliedVoucher(null);
+    setVoucherError(null);
   };
 
   const handleClearPromo = () => {
@@ -360,7 +413,7 @@ function CheckoutPageContent() {
         throw new Error(json.error || "Could not create Square Checkout link.");
       }
 
-      window.location.href = json.url;
+      window.location.assign(json.url);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Square Hosted Checkout failed."
@@ -1003,85 +1056,189 @@ function CheckoutPageContent() {
                     </div>
                   )}
 
-                  {paymentMode === "embedded" && square.enableWebPaymentsSdk ? (
-                    <SquarePaymentForm
-                      environment={square.environment}
-                      appId={square.appId}
-                      locationId={square.locationId}
-                      currency={currency}
-                      amountCents={pricing.chargeNowCents}
-                      roomId={room.id}
-                      roomName={room.name}
-                      checkIn={checkIn}
-                      checkOut={checkOut}
-                      paymentPlan={pricing.paymentPlan}
-                      ratePlan={ratePlan}
-                      bookingSourceCode={bookingSourceCode}
-                      promoCode={validPromoForCharge}
-                      addonIds={selectedAddonIds}
-                      guestDetails={
-                        guestValidation.success
-                          ? guestValidation.data
-                          : undefined
-                      }
-                      buyerEmail={guestEmail || user?.email}
-                      enableApplePay={square.enableApplePay}
-                      enableGooglePay={square.enableGooglePay}
-                      disabled={!canPay}
-                      onSuccess={({ bookingId, guestToken }) => {
-                        toast.success(
-                          "Reservation confirmed! Redirecting to your receipt..."
-                        );
-                        const tokenQs = guestToken
-                          ? `&token=${encodeURIComponent(guestToken)}`
-                          : "";
-                        router.push(
-                          `/checkout/confirmation?bookingId=${bookingId}${tokenQs}`
-                        );
-                      }}
-                      onError={(message) => {
-                        toast.error(message);
-                      }}
-                    />
-                  ) : (
-                    <div className="space-y-4">
-                      <div className="rounded-sm bg-surface-container-low border border-outline-variant p-5 text-sm text-on-surface-variant space-y-2">
-                        <p className="font-body text-title-md text-on-surface">
-                          Redirect to Square Secure Checkout
-                        </p>
-                        <p className="font-body text-body-sm leading-relaxed">
-                          You will be redirected to Square&apos;s official hosted
-                          checkout page to pay{" "}
-                          <span className="font-semibold text-primary">
-                            {formatCurrency(pricing.chargeNowCents, currency)}
-                          </span>{" "}
-                          using Card, Apple Pay, or Google Pay, then returned
-                          automatically to your Pender &amp; Silk confirmation
-                          page.
-                        </p>
+                  {(() => {
+                    const voucherAppliedCents = appliedVoucher
+                      ? Math.min(
+                          appliedVoucher.availableBalanceCents,
+                          pricing.chargeNowCents
+                        )
+                      : 0;
+                    const cardDueNowCents = Math.max(
+                      0,
+                      pricing.chargeNowCents - voucherAppliedCents
+                    );
+                    const voucherCoversFullDue =
+                      Boolean(appliedVoucher) &&
+                      pricing.chargeNowCents > 0 &&
+                      cardDueNowCents === 0;
+
+                    if (voucherCoversFullDue && appliedVoucher) {
+                      return (
+                        <div className="space-y-4 rounded-md bg-emerald-50 border border-emerald-200 p-5">
+                          <div className="space-y-1">
+                            <p className="font-label text-[10px] uppercase text-emerald-800">
+                              Gift Voucher Covers Full Due-Today Amount
+                            </p>
+                            <p className="font-body text-body-sm text-emerald-950">
+                              Voucher <strong>{appliedVoucher.code}</strong>{" "}
+                              covers{" "}
+                              <strong>
+                                {formatCurrency(voucherAppliedCents, currency)}
+                              </strong>{" "}
+                              — no credit card charge required today.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!canPay || redeemingVoucherOnly}
+                            onClick={async () => {
+                              if (!guestValidation.success) return;
+                              setRedeemingVoucherOnly(true);
+                              try {
+                                const res = await fetch(
+                                  "/api/payments/square/charge",
+                                  {
+                                    method: "POST",
+                                    headers: {
+                                      "Content-Type": "application/json",
+                                    },
+                                    body: JSON.stringify({
+                                      roomId: room.id,
+                                      checkIn,
+                                      checkOut,
+                                      paymentPlan: pricing.paymentPlan,
+                                      ratePlan,
+                                      bookingSourceCode,
+                                      promoCode: validPromoForCharge,
+                                      voucherCode: appliedVoucher.code,
+                                      addonIds: selectedAddonIds,
+                                      guestDetails: guestValidation.data,
+                                      idempotencyKey: crypto.randomUUID(),
+                                    }),
+                                  }
+                                );
+                                const json = await res.json();
+                                if (!res.ok || !json.success) {
+                                  toast.error(
+                                    json.error ||
+                                      "Could not complete voucher reservation."
+                                  );
+                                  return;
+                                }
+                                toast.success(
+                                  "Reservation confirmed with Gift Voucher!"
+                                );
+                                const tokenQs = json.guestToken
+                                  ? `&token=${encodeURIComponent(json.guestToken)}`
+                                  : "";
+                                router.push(
+                                  `/checkout/confirmation?bookingId=${json.bookingId}${tokenQs}`
+                                );
+                              } catch {
+                                toast.error(
+                                  "Unexpected error completing voucher reservation."
+                                );
+                              } finally {
+                                setRedeemingVoucherOnly(false);
+                              }
+                            }}
+                            className="w-full h-12 rounded-full bg-primary hover:bg-primary-container text-on-primary font-body text-label-lg inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                          >
+                            {redeemingVoucherOnly && (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            )}
+                            <span>
+                              Complete Reservation with Gift Voucher (CA$0.00 Due)
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    if (paymentMode === "embedded" && square.enableWebPaymentsSdk) {
+                      return (
+                        <SquarePaymentForm
+                          environment={square.environment}
+                          appId={square.appId}
+                          locationId={square.locationId}
+                          currency={currency}
+                          amountCents={cardDueNowCents}
+                          roomId={room.id}
+                          roomName={room.name}
+                          checkIn={checkIn}
+                          checkOut={checkOut}
+                          paymentPlan={pricing.paymentPlan}
+                          ratePlan={ratePlan}
+                          bookingSourceCode={bookingSourceCode}
+                          promoCode={validPromoForCharge}
+                          voucherCode={appliedVoucher?.code}
+                          addonIds={selectedAddonIds}
+                          guestDetails={
+                            guestValidation.success
+                              ? guestValidation.data
+                              : undefined
+                          }
+                          buyerEmail={guestEmail || user?.email}
+                          enableApplePay={square.enableApplePay}
+                          enableGooglePay={square.enableGooglePay}
+                          disabled={!canPay}
+                          onSuccess={({ bookingId, guestToken }) => {
+                            toast.success(
+                              "Reservation confirmed! Redirecting to your receipt..."
+                            );
+                            const tokenQs = guestToken
+                              ? `&token=${encodeURIComponent(guestToken)}`
+                              : "";
+                            router.push(
+                              `/checkout/confirmation?bookingId=${bookingId}${tokenQs}`
+                            );
+                          }}
+                          onError={(message) => {
+                            toast.error(message);
+                          }}
+                        />
+                      );
+                    }
+                    return (
+                      <div className="space-y-4">
+                        <div className="rounded-sm bg-surface-container-low border border-outline-variant p-5 text-sm text-on-surface-variant space-y-2">
+                          <p className="font-body text-title-md text-on-surface">
+                            Redirect to Square Secure Checkout
+                          </p>
+                          <p className="font-body text-body-sm leading-relaxed">
+                            You will be redirected to Square&apos;s official hosted
+                            checkout page to pay{" "}
+                            <span className="font-semibold text-primary">
+                              {formatCurrency(pricing.chargeNowCents, currency)}
+                            </span>{" "}
+                            using Card, Apple Pay, or Google Pay, then returned
+                            automatically to your Pender &amp; Silk confirmation
+                            page.
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          onClick={handleHostedCheckout}
+                          disabled={!canPay || redirectingHosted}
+                          className="w-full rounded-full bg-primary hover:bg-primary-container text-on-primary py-6 font-body text-label-lg transition-colors flex items-center justify-center gap-2"
+                        >
+                          {redirectingHosted ? (
+                            <>
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              Opening Square Checkout...
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="h-4 w-4" />
+                              Continue to Square —{" "}
+                              {formatCurrency(pricing.chargeNowCents, currency)}
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </>
+                          )}
+                        </Button>
                       </div>
-                      <Button
-                        type="button"
-                        onClick={handleHostedCheckout}
-                        disabled={!canPay || redirectingHosted}
-                        className="w-full rounded-full bg-primary hover:bg-primary-container text-on-primary py-6 font-body text-label-lg transition-colors flex items-center justify-center gap-2"
-                      >
-                        {redirectingHosted ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            Opening Square Checkout...
-                          </>
-                        ) : (
-                          <>
-                            <Lock className="h-4 w-4" />
-                            Continue to Square —{" "}
-                            {formatCurrency(pricing.chargeNowCents, currency)}
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               )}
 
@@ -1227,6 +1384,86 @@ function CheckoutPageContent() {
                         type="button"
                         onClick={handleClearPromo}
                         aria-label="Clear invalid promo code"
+                        className="p-1 text-error hover:text-on-error-container shrink-0"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Gift Voucher / Stay Certificate Input */}
+                <div className="pt-4 border-t border-outline-variant space-y-2">
+                  <label
+                    htmlFor="gift-voucher-input"
+                    className="font-label text-[10px] uppercase text-on-surface-variant block"
+                  >
+                    Gift Voucher / Stay Certificate
+                  </label>
+                  <form onSubmit={handleApplyVoucher} className="flex gap-2">
+                    <input
+                      id="gift-voucher-input"
+                      type="text"
+                      value={voucherInput}
+                      onChange={(e) =>
+                        setVoucherInput(e.target.value.toUpperCase())
+                      }
+                      placeholder="e.g. GIFT-PS-XXXXXX"
+                      maxLength={32}
+                      className="flex-1 min-w-0 rounded-sm border border-outline-variant bg-surface-bright px-3 py-2 font-label text-label-sm uppercase text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="submit"
+                      disabled={checkingVoucher}
+                      className="rounded-sm bg-secondary hover:bg-accent text-on-secondary px-3.5 py-2 font-label text-[11px] uppercase transition-colors disabled:opacity-50"
+                    >
+                      {checkingVoucher ? "..." : "Apply"}
+                    </button>
+                  </form>
+
+                  {appliedVoucher && (
+                    <div className="flex items-center justify-between gap-2 rounded-sm bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-900">
+                      <div className="min-w-0">
+                        <p className="font-label text-[10px] uppercase font-semibold truncate">
+                          {appliedVoucher.code} Applied
+                        </p>
+                        <p className="font-body text-[11px] text-emerald-800">
+                          Applying{" "}
+                          {formatCurrency(
+                            Math.min(
+                              appliedVoucher.availableBalanceCents,
+                              pricing.chargeNowCents
+                            ),
+                            currency
+                          )}{" "}
+                          toward due today (Bal:{" "}
+                          {formatCurrency(
+                            appliedVoucher.availableBalanceCents,
+                            currency
+                          )}
+                          )
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleClearVoucher}
+                        aria-label="Remove gift voucher"
+                        className="p-1 text-emerald-700 hover:text-emerald-950"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {voucherError && (
+                    <div className="flex items-center justify-between gap-2 rounded-sm bg-error-container border border-error/30 px-3 py-2 text-xs text-on-error-container">
+                      <span className="font-body leading-snug">
+                        {voucherError}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleClearVoucher}
+                        aria-label="Clear voucher error"
                         className="p-1 text-error hover:text-on-error-container shrink-0"
                       >
                         <X className="h-3.5 w-3.5" />

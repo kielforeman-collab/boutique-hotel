@@ -12,6 +12,10 @@ import type {
   RateRuleType,
   StayAddonRecord,
 } from "@/lib/types/revenue";
+import type {
+  GiftVoucherRecord,
+  GiftVoucherStatus,
+} from "@/lib/types/vouchers";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +36,7 @@ export default async function AdminPricingPage() {
   if (profile?.role !== "admin") redirect("/");
 
   const admin = createAdminClient();
-  const [roomsRes, rulesRes, promosRes, addonsRes, settings] =
+  const [roomsRes, rulesRes, promosRes, addonsRes, vouchersRes, settings] =
     await Promise.all([
       admin
         .from("rooms")
@@ -50,6 +54,10 @@ export default async function AdminPricingPage() {
         .from("stay_addons")
         .select("*")
         .order("sort_order", { ascending: true }),
+      admin
+        .from("gift_vouchers")
+        .select("*")
+        .order("created_at", { ascending: false }),
       getPublicHotelSettings(),
     ]);
 
@@ -119,6 +127,38 @@ export default async function AdminPricingPage() {
         created_at: raw.created_at ? String(raw.created_at) : undefined,
       }));
 
+  const giftVouchers: GiftVoucherRecord[] = vouchersRes.error
+    ? []
+    : ((vouchersRes.data ?? []) as Array<Record<string, unknown>>).map(
+        (raw) => ({
+          id: String(raw.id),
+          code: String(raw.code ?? "").toUpperCase(),
+          initial_amount_cents: Math.max(
+            0,
+            Number(raw.initial_amount_cents ?? 0) || 0
+          ),
+          remaining_amount_cents: Math.max(
+            0,
+            Number(raw.remaining_amount_cents ?? 0) || 0
+          ),
+          currency: String(raw.currency ?? "CAD").toUpperCase(),
+          purchaser_name: String(raw.purchaser_name ?? ""),
+          purchaser_email: String(raw.purchaser_email ?? ""),
+          recipient_name: String(raw.recipient_name ?? ""),
+          recipient_email: String(raw.recipient_email ?? ""),
+          personal_message: String(raw.personal_message ?? ""),
+          square_payment_id: raw.square_payment_id
+            ? String(raw.square_payment_id)
+            : null,
+          status: (raw.status === "pending" ||
+          raw.status === "redeemed" ||
+          raw.status === "void"
+            ? raw.status
+            : "active") as GiftVoucherStatus,
+          created_at: String(raw.created_at ?? ""),
+        })
+      );
+
   const schemaReady = !rulesRes.error && !promosRes.error && !addonsRes.error;
 
   return (
@@ -127,6 +167,7 @@ export default async function AdminPricingPage() {
       initialRateRules={rateRules}
       initialPromoCodes={promoCodes}
       initialStayAddons={stayAddons}
+      initialGiftVouchers={giftVouchers}
       currency={settings.currency || "CAD"}
       schemaReady={schemaReady}
     />

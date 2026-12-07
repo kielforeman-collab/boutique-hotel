@@ -38,6 +38,7 @@ interface SquarePaymentFormProps {
   ratePlan?: "flexible" | "non_refundable" | "breakfast_included";
   bookingSourceCode?: string;
   promoCode?: string;
+  voucherCode?: string;
   addonIds?: string[];
   guestDetails?: GuestDetailsInput;
   buyerEmail?: string;
@@ -67,6 +68,7 @@ export default function SquarePaymentForm({
   ratePlan = "flexible",
   bookingSourceCode,
   promoCode,
+  voucherCode,
   addonIds,
   guestDetails,
   buyerEmail,
@@ -300,6 +302,7 @@ export default function SquarePaymentForm({
         ratePlan,
         bookingSourceCode,
         promoCode,
+        voucherCode,
         addonIds,
         guestDetails,
         sourceId,
