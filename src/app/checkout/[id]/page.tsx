@@ -66,8 +66,13 @@ function CheckoutPageContent() {
 
   const roomId = params.id as string;
 
-  const [checkIn, setCheckIn] = useState(searchParams.get("checkIn") || "");
-  const [checkOut, setCheckOut] = useState(searchParams.get("checkOut") || "");
+  const [checkIn, setCheckIn] = useState(
+    searchParams.get("checkIn") || searchParams.get("checkin") || ""
+  );
+  const [checkOut, setCheckOut] = useState(
+    searchParams.get("checkOut") || searchParams.get("checkout") || ""
+  );
+  const bookingSourceCode = searchParams.get("source")?.trim() || undefined;
   const [paymentPlan, setPaymentPlan] = useState<PaymentPlan>("deposit");
   const [paymentMode, setPaymentMode] = useState<"embedded" | "hosted">(
     "embedded"
@@ -177,6 +182,7 @@ function CheckoutPageContent() {
           checkIn,
           checkOut,
           paymentPlan: data.pricing.paymentPlan,
+          bookingSourceCode,
         }),
       });
 
@@ -499,6 +505,7 @@ function CheckoutPageContent() {
                       checkIn={checkIn}
                       checkOut={checkOut}
                       paymentPlan={pricing.paymentPlan}
+                      bookingSourceCode={bookingSourceCode}
                       buyerEmail={user.email}
                       enableApplePay={square.enableApplePay}
                       enableGooglePay={square.enableGooglePay}

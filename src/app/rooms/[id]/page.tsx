@@ -54,7 +54,16 @@ export default function RoomDetailsPage() {
 
   const handleBookingRedirect = () => {
     if (room) {
-      router.push(`/checkout/${room.id}`);
+      const incoming = new URLSearchParams(window.location.search);
+      const out = new URLSearchParams();
+      const checkIn = incoming.get("checkIn") || incoming.get("checkin");
+      const checkOut = incoming.get("checkOut") || incoming.get("checkout");
+      const source = incoming.get("source");
+      if (checkIn) out.set("checkIn", checkIn);
+      if (checkOut) out.set("checkOut", checkOut);
+      if (source) out.set("source", source);
+      const qs = out.toString();
+      router.push(qs ? `/checkout/${room.id}?${qs}` : `/checkout/${room.id}`);
     }
   };
 

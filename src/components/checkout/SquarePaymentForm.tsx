@@ -34,6 +34,7 @@ interface SquarePaymentFormProps {
   checkIn: string;
   checkOut: string;
   paymentPlan: PaymentPlan;
+  bookingSourceCode?: string;
   buyerEmail?: string;
   enableApplePay: boolean;
   enableGooglePay: boolean;
@@ -53,6 +54,7 @@ export default function SquarePaymentForm({
   checkIn,
   checkOut,
   paymentPlan,
+  bookingSourceCode,
   buyerEmail,
   enableApplePay,
   enableGooglePay,
@@ -279,6 +281,7 @@ export default function SquarePaymentForm({
         checkIn,
         checkOut,
         paymentPlan,
+        bookingSourceCode,
         sourceId,
         verificationToken,
         idempotencyKey: idempotencyKeyRef.current,

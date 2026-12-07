@@ -16,6 +16,8 @@ import {
 import { expireStaleBookingHolds } from "@/lib/services/bookingLedger";
 import { checkSuiteAvailability } from "@/lib/services/availabilityService";
 
+import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
+
 export const runtime = "nodejs";
 
 const CheckoutLinkSchema = z.object({
@@ -23,6 +25,7 @@ const CheckoutLinkSchema = z.object({
   checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   paymentPlan: z.enum(["deposit", "full"]).default("deposit"),
+  bookingSourceCode: z.string().trim().max(40).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -39,7 +42,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { roomId, checkIn, checkOut, paymentPlan } = parsed.data;
+    const { roomId, checkIn, checkOut, paymentPlan, bookingSourceCode } =
+      parsed.data;
 
     const supabase = await createClient();
     const {
@@ -137,6 +141,16 @@ export async function POST(request: NextRequest) {
       Date.now() + config.settings.hold_ttl_minutes * 60 * 1000
     ).toISOString();
 
+    let resolvedSourceId = DIRECT_WEB_SOURCE_ID;
+    if (bookingSourceCode) {
+      const { data: srcRow } = await admin
+        .from("booking_sources")
+        .select("id")
+        .eq("code", bookingSourceCode)
+        .maybeSingle();
+      if (srcRow?.id) resolvedSourceId = String(srcRow.id);
+    }
+
     const { data: booking, error: bookingError } = await admin
       .from("bookings")
       .insert({
@@ -159,6 +173,7 @@ export async function POST(request: NextRequest) {
         pricing_breakdown: pricing.stayLineItems,
         payment_plan: pricing.paymentPlan,
         payment_status: "pending",
+        booking_source_id: resolvedSourceId,
         expires_at: holdExpiresAt,
       })
       .select("*")
