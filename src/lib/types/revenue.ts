@@ -78,6 +78,9 @@ export interface DynamicPricingSummary {
   nightlyRates: NightlyRateDetail[];
   appliedRateRules: string[];
   accommodationGrossCents: number;
+  ratePlan?: "flexible" | "non_refundable" | "breakfast_included";
+  ratePlanLabel?: string;
+  ratePlanAdjustmentCents?: number;
   promoCode: string | null;
   promoLabel: string | null;
   promoError: string | null;

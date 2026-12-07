@@ -35,6 +35,7 @@ interface SquarePaymentFormProps {
   checkIn: string;
   checkOut: string;
   paymentPlan: PaymentPlan;
+  ratePlan?: "flexible" | "non_refundable" | "breakfast_included";
   bookingSourceCode?: string;
   promoCode?: string;
   addonIds?: string[];
@@ -63,6 +64,7 @@ export default function SquarePaymentForm({
   checkIn,
   checkOut,
   paymentPlan,
+  ratePlan = "flexible",
   bookingSourceCode,
   promoCode,
   addonIds,
@@ -98,7 +100,7 @@ export default function SquarePaymentForm({
   const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
   useEffect(() => {
     idempotencyKeyRef.current = crypto.randomUUID();
-  }, [roomId, checkIn, checkOut, paymentPlan, amountCents, promoCode, addonKey]);
+  }, [roomId, checkIn, checkOut, paymentPlan, ratePlan, amountCents, promoCode, addonKey]);
 
   const scriptSrc =
     environment === "production"
@@ -295,6 +297,7 @@ export default function SquarePaymentForm({
         checkIn,
         checkOut,
         paymentPlan,
+        ratePlan,
         bookingSourceCode,
         promoCode,
         addonIds,

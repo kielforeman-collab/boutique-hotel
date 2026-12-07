@@ -74,6 +74,10 @@ const AvailabilityDatePicker = dynamic(
   }
 );
 
+const SuiteReviewsSection = dynamic(
+  () => import("@/components/rooms/SuiteReviewsSection")
+);
+
 const AMENITY_ICONS: Record<AmenityDefinition["icon"], LucideIcon> = {
   wifi: Wifi,
   tv: Tv,
@@ -653,6 +657,11 @@ export default function RoomDetailsPage() {
               </div>
             </div>
           </section>
+        </div>
+
+        {/* Verified Guest Reviews */}
+        <div className="mt-12">
+          <SuiteReviewsSection roomId={room.id} suiteName={room.name} />
         </div>
       </div>
     </div>

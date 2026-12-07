@@ -23,6 +23,8 @@ import {
 import { toast } from "sonner";
 import { cancelBooking } from "@/lib/services/bookingAction";
 import { formatCurrency } from "@/lib/utils";
+import RescheduleBookingPanel from "@/components/bookings/RescheduleBookingPanel";
+import WriteReviewPanel from "@/components/bookings/WriteReviewPanel";
 import type { PricingLineItem, RefundEligibility } from "@/lib/types/payments";
 
 interface ManagedBooking {
@@ -633,6 +635,20 @@ function ManageBookingContent() {
                         <span>Cancel Reservation</span>
                       </button>
                     )}
+
+                    <RescheduleBookingPanel
+                      bookingId={result.booking.id}
+                      guestToken={result.guestToken}
+                      currentCheckIn={result.booking.check_in}
+                      currentCheckOut={result.booking.check_out}
+                      currency={result.booking.currency}
+                      onRescheduled={() =>
+                        void runLookup(
+                          result.booking.confirmation_code,
+                          result.booking.guest_email
+                        )
+                      }
+                    />
                   </div>
 
                   {confirmingCancel && (
@@ -708,6 +724,20 @@ function ManageBookingContent() {
                       </div>
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Verified Guest Review Submission */}
+              {["confirmed", "checked_in", "checked_out"].includes(
+                result.booking.status
+              ) && (
+                <div className="pt-4 border-t border-outline-variant">
+                  <WriteReviewPanel
+                    bookingId={result.booking.id}
+                    guestToken={result.guestToken}
+                    defaultGuestName={result.booking.guest_name}
+                    suiteName={result.booking.room.name}
+                  />
                 </div>
               )}
 

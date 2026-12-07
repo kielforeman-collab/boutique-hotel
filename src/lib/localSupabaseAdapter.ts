@@ -30,6 +30,8 @@ interface LocalDbSchema {
   promo_codes: Array<Record<string, unknown>>;
   stay_addons: Array<Record<string, unknown>>;
   email_logs: Array<Record<string, unknown>>;
+  guest_inquiries: Array<Record<string, unknown>>;
+  suite_reviews: Array<Record<string, unknown>>;
 }
 
 type TableName = keyof LocalDbSchema;
@@ -477,6 +479,61 @@ function createInitialDb(): LocalDbSchema {
       },
     ],
     email_logs: [],
+    guest_inquiries: [],
+    suite_reviews: [
+      {
+        id: "77777777-7777-4777-8777-777777777701",
+        room_id: room1,
+        booking_id: null,
+        guest_name: "Claire Tremblay",
+        guest_location: "Montréal, QC",
+        rating: 5,
+        title: "Unforgettable terrace mornings above Coal Harbour",
+        comment:
+          "The Douglas fir beams, heated Calacatta marble bathroom, and quiet mountain sunrise from the wraparound terrace felt like a private architectural sanctuary. Steps from Treasure Green Tea and Keefer Street.",
+        stay_date: "2026-10",
+        is_verified: true,
+        is_published: true,
+        owner_reply:
+          "Thank you, Claire — we loved hosting you at The Laurentian Penthouse and look forward to welcoming you back on your next Vancouver visit.",
+        owner_replied_at: now,
+        created_at: now,
+      },
+      {
+        id: "77777777-7777-4777-8777-777777777702",
+        room_id: room2,
+        booking_id: null,
+        guest_name: "Marcus & Elena Vance",
+        guest_location: "Seattle, WA",
+        rating: 5,
+        title: "Serene, walkable, and genuinely boutique",
+        comment:
+          "We loved the deep soaking tub after exploring Dr. Sun Yat-Sen Garden two minutes away. Zero hidden resort fees, effortless self-service check-in, and the best espresso setup we have seen in a hotel room.",
+        stay_date: "2026-11",
+        is_verified: true,
+        is_published: true,
+        owner_reply: "",
+        owner_replied_at: null,
+        created_at: now,
+      },
+      {
+        id: "77777777-7777-4777-8777-777777777703",
+        room_id: room3,
+        booking_id: null,
+        guest_name: "Devon Patel",
+        guest_location: "Toronto, ON",
+        rating: 5,
+        title: "Quiet heritage charm right on East Pender",
+        comment:
+          "Remarkably peaceful inside despite being in the heart of historic Chinatown. The cedar sauna after a rainy walk and late-night dim sum downstairs made the trip.",
+        stay_date: "2026-11",
+        is_verified: true,
+        is_published: true,
+        owner_reply: "",
+        owner_replied_at: null,
+        created_at: now,
+      },
+    ],
   };
 }
 
@@ -532,6 +589,8 @@ function readDb(): LocalDbSchema {
       promo_codes: parsed.promo_codes ?? defaults.promo_codes,
       stay_addons: parsed.stay_addons ?? defaults.stay_addons,
       email_logs: parsed.email_logs ?? [],
+      guest_inquiries: parsed.guest_inquiries ?? [],
+      suite_reviews: parsed.suite_reviews ?? defaults.suite_reviews,
     };
   } catch {
     return createInitialDb();

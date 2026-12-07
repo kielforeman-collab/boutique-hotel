@@ -254,7 +254,10 @@ export async function cancelBooking(bookingId: string, guestToken?: string) {
 
     lockedBookingId = lockedBooking.id;
 
-    const eligibility = calculateRefundEligibility(
+    const isNonRefundableRate =
+      String(lockedBooking.rate_plan || "flexible") === "non_refundable";
+
+    const rawEligibility = calculateRefundEligibility(
       {
         check_in: String(lockedBooking.check_in),
         nightly_rate_cents: Number(lockedBooking.nightly_rate_cents || 0),
@@ -264,6 +267,19 @@ export async function cancelBooking(bookingId: string, guestToken?: string) {
       },
       settings
     );
+
+    const eligibility = isNonRefundableRate
+      ? {
+          ...rawEligibility,
+          isFreeWindow: false,
+          refundableCents: 0,
+          retainedDepositCents: Math.max(
+            0,
+            Number(lockedBooking.amount_paid_cents || 0) -
+              Number(lockedBooking.amount_refunded_cents || 0)
+          ),
+        }
+      : rawEligibility;
 
     if (eligibility.refundableCents > 0) {
       const refundResult = await issueSquareRefundsForAmount({
@@ -284,9 +300,11 @@ export async function cancelBooking(bookingId: string, guestToken?: string) {
       .update({
         status: "cancelled",
         cancelled_at: new Date().toISOString(),
-        cancellation_reason: eligibility.isFreeWindow
-          ? "Guest cancellation (free window)"
-          : "Guest cancellation (1-night deposit retained)",
+        cancellation_reason: isNonRefundableRate
+          ? "Guest cancellation (Advance Purchase non-refundable rate)"
+          : eligibility.isFreeWindow
+            ? "Guest cancellation (free window)"
+            : "Guest cancellation (1-night deposit retained)",
         expires_at: null,
         updated_at: new Date().toISOString(),
       })

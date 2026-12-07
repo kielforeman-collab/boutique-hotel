@@ -1,0 +1,287 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { createClient } from "@/utils/supabase/server";
+import { createAdminClient } from "@/utils/supabase/admin";
+import { verifyGuestBookingToken } from "@/lib/guestToken";
+import { getPublicHotelSettings } from "@/lib/services/settingsService";
+import { parseAndValidateStayDates } from "@/lib/services/pricing";
+import { checkSuiteAvailability } from "@/lib/services/availabilityService";
+import { validateSuiteStayEligibility } from "@/lib/services/roomUtils";
+import {
+  loadActiveRevenueConfig,
+  lookupPromoCode,
+} from "@/lib/services/revenueService";
+import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
+import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
+import { sendBookingConfirmationEmail } from "@/lib/services/emailService";
+import type { SelectedAddonSnapshot } from "@/lib/types/revenue";
+
+export const runtime = "nodejs";
+
+const RescheduleSchema = z.object({
+  bookingId: z.string().min(1),
+  guestToken: z.string().optional(),
+  checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  previewOnly: z.boolean().optional().default(false),
+});
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const parsed = RescheduleSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error:
+            parsed.error.issues[0]?.message ||
+            "Please select valid check-in and check-out dates.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { bookingId, guestToken, checkIn, checkOut, previewOnly } =
+      parsed.data;
+
+    const admin = createAdminClient();
+    const { data: booking } = await admin
+      .from("bookings")
+      .select("*")
+      .eq("id", bookingId)
+      .maybeSingle();
+
+    if (!booking) {
+      return NextResponse.json(
+        { error: "Reservation not found." },
+        { status: 404 }
+      );
+    }
+
+    // Authorize: Admin, Session Owner, or Valid Guest HMAC Token
+    let isAuthorized = verifyGuestBookingToken({
+      token: guestToken,
+      bookingId: String(booking.id),
+      guestEmail: booking.guest_email ? String(booking.guest_email) : null,
+    });
+
+    if (!isAuthorized) {
+      try {
+        const supabase = await createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user) {
+          if (booking.user_id && String(booking.user_id) === user.id) {
+            isAuthorized = true;
+          } else {
+            const { data: profile } = await supabase
+              .from("profiles")
+              .select("role")
+              .eq("id", user.id)
+              .maybeSingle();
+            if (profile?.role === "admin") isAuthorized = true;
+          }
+        }
+      } catch {
+        isAuthorized = false;
+      }
+    }
+
+    if (!isAuthorized) {
+      return NextResponse.json(
+        { error: "You are not authorized to modify this reservation." },
+        { status: 403 }
+      );
+    }
+
+    if (String(booking.status) !== "confirmed") {
+      return NextResponse.json(
+        {
+          error:
+            "Only confirmed upcoming reservations can be rescheduled online.",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (String(booking.rate_plan || "flexible") === "non_refundable") {
+      return NextResponse.json(
+        {
+          error:
+            "Advance Purchase non-refundable stays must be modified directly through our concierge desk.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const [{ data: room }, settings, revenueConfig] = await Promise.all([
+      admin.from("rooms").select("*").eq("id", booking.room_id).single(),
+      getPublicHotelSettings(),
+      loadActiveRevenueConfig(),
+    ]);
+
+    if (!room) {
+      return NextResponse.json({ error: "Suite not found." }, { status: 404 });
+    }
+
+    const maxSuiteNights = Math.max(1, Number(room.max_nights ?? 60) || 60);
+    const dateCheck = parseAndValidateStayDates(
+      checkIn,
+      checkOut,
+      maxSuiteNights
+    );
+    if (!dateCheck.ok) {
+      return NextResponse.json({ error: dateCheck.error }, { status: 400 });
+    }
+
+    const stayCheck = validateSuiteStayEligibility({
+      status: room.status ? String(room.status) : "active",
+      minNights: Number(room.min_nights ?? 1),
+      maxNights: maxSuiteNights,
+      nights: dateCheck.nights,
+    });
+    if (!stayCheck.ok) {
+      return NextResponse.json({ error: stayCheck.error }, { status: 400 });
+    }
+
+    const availability = await checkSuiteAvailability({
+      roomId: String(room.id),
+      checkIn,
+      checkOut,
+      excludeBookingId: String(booking.id),
+    });
+    if (!availability.available) {
+      return NextResponse.json(
+        {
+          error:
+            availability.conflictMessage ||
+            "This suite is unavailable for those new dates.",
+        },
+        { status: 409 }
+      );
+    }
+
+    const existingPromoCode = booking.promo_code
+      ? String(booking.promo_code)
+      : undefined;
+    const promoRecord = existingPromoCode
+      ? await lookupPromoCode(existingPromoCode)
+      : null;
+
+    const existingAddons = Array.isArray(booking.selected_addons)
+      ? (booking.selected_addons as SelectedAddonSnapshot[]).map((a) => a.id)
+      : [];
+
+    const { pricing, dynamic } = calculateDynamicStayPricing({
+      baseNightlyDollars: Number(room.price_per_night),
+      roomId: String(room.id),
+      checkIn,
+      nights: dateCheck.nights,
+      paymentPlan:
+        booking.payment_plan === "full" ? "full" : "deposit",
+      ratePlan: booking.rate_plan ? String(booking.rate_plan) : "flexible",
+      settings,
+      rateRules: revenueConfig.rateRules,
+      inputPromoCode: existingPromoCode,
+      promoRecord,
+      selectedAddonIds: existingAddons,
+      addonCatalog: revenueConfig.stayAddons,
+    });
+
+    const previousTotalCents =
+      Number(booking.amount_total_cents || 0) ||
+      Math.round(Number(booking.total_price || 0) * 100);
+    const paidCents = Number(booking.amount_paid_cents || 0);
+    const priceDeltaCents = pricing.totalCents - previousTotalCents;
+    const newRemainingBalanceCents = Math.max(0, pricing.totalCents - paidCents);
+    const creditDueCents = Math.max(0, paidCents - pricing.totalCents);
+
+    if (previewOnly) {
+      return NextResponse.json({
+        success: true,
+        preview: true,
+        available: true,
+        checkIn,
+        checkOut,
+        nights: pricing.nights,
+        currency: pricing.currency,
+        previousTotalCents,
+        newTotalCents: pricing.totalCents,
+        priceDeltaCents,
+        paidCents,
+        newRemainingBalanceCents,
+        creditDueCents,
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    const { error: updateErr } = await admin
+      .from("bookings")
+      .update({
+        check_in: checkIn,
+        check_out: checkOut,
+        nights: pricing.nights,
+        nightly_rate_cents: pricing.nightlyRateCents,
+        subtotal_cents: pricing.subtotalCents,
+        tax_cents: pricing.taxCents,
+        fee_cents: pricing.feeCents,
+        amount_total_cents: pricing.totalCents,
+        deposit_required_cents: pricing.depositCents,
+        total_price: Number((pricing.totalCents / 100).toFixed(2)),
+        pricing_breakdown: pricing.stayLineItems,
+        discount_cents: dynamic.discountCents,
+        addons_cents: dynamic.addonsCents,
+        selected_addons: dynamic.selectedAddons,
+        rescheduled_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq("id", booking.id);
+
+    if (updateErr) {
+      if (updateErr.code === "23P01") {
+        return NextResponse.json(
+          { error: "Those dates were just reserved by another guest." },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json(
+        { error: updateErr.message || "Could not reschedule reservation." },
+        { status: 500 }
+      );
+    }
+
+    await recomputeBookingRollup(String(booking.id));
+    await sendBookingConfirmationEmail(String(booking.id), {
+      ignoreToggle: true,
+    });
+
+    revalidatePath("/profile");
+    revalidatePath("/admin/bookings");
+    revalidatePath("/admin/calendar");
+    revalidatePath("/admin/housekeeping");
+
+    return NextResponse.json({
+      success: true,
+      checkIn,
+      checkOut,
+      nights: pricing.nights,
+      currency: pricing.currency,
+      newTotalCents: pricing.totalCents,
+      priceDeltaCents,
+      newRemainingBalanceCents,
+      creditDueCents,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Unable to reschedule reservation.",
+      },
+      { status: 500 }
+    );
+  }
+}

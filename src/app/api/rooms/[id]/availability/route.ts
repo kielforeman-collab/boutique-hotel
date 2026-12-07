@@ -19,6 +19,11 @@ import {
   lookupPromoCode,
 } from "@/lib/services/revenueService";
 import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
+import {
+  normalizeRatePlan,
+  RATE_PLAN_CATALOG,
+  RATE_PLAN_KEYS,
+} from "@/lib/services/ratePlanUtils";
 import type { PaymentPlan } from "@/lib/types/payments";
 import type { DynamicPricingSummary } from "@/lib/types/revenue";
 
@@ -36,6 +41,7 @@ export async function GET(
     const checkOut = searchParams.get("checkOut") ?? "";
     const rawPlan = searchParams.get("paymentPlan");
     const paymentPlan: PaymentPlan = rawPlan === "full" ? "full" : "deposit";
+    const ratePlan = normalizeRatePlan(searchParams.get("ratePlan"));
     const rawPromoCode = (searchParams.get("promoCode") || "").trim();
     const rawAddons = (searchParams.get("addons") || "").trim();
     const selectedAddonIds = rawAddons
@@ -80,6 +86,9 @@ export async function GET(
       nightlyRates: [],
       appliedRateRules: [],
       accommodationGrossCents: pricing.totalCents,
+      ratePlan,
+      ratePlanLabel: RATE_PLAN_CATALOG[ratePlan].label,
+      ratePlanAdjustmentCents: 0,
       promoCode: null,
       promoLabel: null,
       promoError: null,
@@ -87,6 +96,11 @@ export async function GET(
       addonsCents: 0,
       selectedAddons: [],
     };
+    let ratePlanQuotes = RATE_PLAN_KEYS.map((key) => ({
+      ...RATE_PLAN_CATALOG[key],
+      totalCents: pricing.totalCents,
+      nightlyRateCents: pricing.nightlyRateCents,
+    }));
 
     if (checkIn && checkOut) {
       const maxSuiteNights = Math.max(1, Number(room.max_nights ?? 60) || 60);
@@ -126,6 +140,7 @@ export async function GET(
           checkIn,
           nights: dateCheck.nights,
           paymentPlan,
+          ratePlan,
           settings,
           rateRules: revenueConfig.rateRules,
           inputPromoCode: rawPromoCode,
@@ -135,6 +150,28 @@ export async function GET(
         });
         pricing = computed.pricing;
         dynamicPricing = computed.dynamic;
+
+        ratePlanQuotes = RATE_PLAN_KEYS.map((key) => {
+          const q = calculateDynamicStayPricing({
+            baseNightlyDollars: Number(room.price_per_night),
+            roomId: String(room.id),
+            checkIn,
+            nights: dateCheck.nights,
+            paymentPlan,
+            ratePlan: key,
+            settings,
+            rateRules: revenueConfig.rateRules,
+            inputPromoCode: rawPromoCode,
+            promoRecord,
+            selectedAddonIds,
+            addonCatalog: revenueConfig.stayAddons,
+          });
+          return {
+            ...RATE_PLAN_CATALOG[key],
+            totalCents: q.pricing.totalCents,
+            nightlyRateCents: q.pricing.nightlyRateCents,
+          };
+        });
       }
     }
 
@@ -161,6 +198,7 @@ export async function GET(
       })),
       pricing,
       dynamicPricing,
+      ratePlanQuotes,
       availableAddons: revenueConfig.stayAddons,
       policy: {
         currency: settings.currency,

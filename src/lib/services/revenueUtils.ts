@@ -1,5 +1,9 @@
 import { addIsoDays } from "./calendarUtils.ts";
 import { splitInclusiveTotalCents } from "./pricing.ts";
+import {
+  applyRatePlanAdjustment,
+  type RatePlanKey,
+} from "./ratePlanUtils.ts";
 import type {
   PaymentPlan,
   PricingLineItem,
@@ -293,6 +297,7 @@ export function calculateDynamicStayPricing(params: {
   checkIn: string;
   nights: number;
   paymentPlan: PaymentPlan;
+  ratePlan?: RatePlanKey | string | null;
   settings: Pick<
     PublicHotelSettings,
     | "currency"
@@ -323,12 +328,18 @@ export function calculateDynamicStayPricing(params: {
     rateRules: params.rateRules,
   });
 
+  const ratePlanEval = applyRatePlanAdjustment({
+    accommodationGrossCents: dynamicRates.accommodationGrossCents,
+    nights: safeNights,
+    ratePlan: params.ratePlan,
+  });
+
   const promoResult = evaluatePromoCode({
     inputCode: params.inputPromoCode,
     promo: params.promoRecord ?? null,
     checkIn: params.checkIn,
     nights: safeNights,
-    accommodationGrossCents: dynamicRates.accommodationGrossCents,
+    accommodationGrossCents: ratePlanEval.adjustedGrossCents,
   });
 
   const addonsResult = computeAddonsTotal({
@@ -339,25 +350,27 @@ export function calculateDynamicStayPricing(params: {
 
   const accommodationNetCents = Math.max(
     MIN_NIGHTLY_CENTS,
-    dynamicRates.accommodationGrossCents - promoResult.discountCents
+    ratePlanEval.adjustedGrossCents - promoResult.discountCents
   );
   const totalCents = accommodationNetCents + addonsResult.addonsCents;
 
-  // Deposit = 1st night net of proportional promo discount (capped to totalCents)
-  const firstNightShare =
+  // Deposit = 1st night net of rate plan & promo adjustments (capped to totalCents)
+  const adjustedFirstNightCents =
     dynamicRates.accommodationGrossCents > 0
       ? Math.round(
           (dynamicRates.firstNightCents / dynamicRates.accommodationGrossCents) *
-            promoResult.discountCents
+            accommodationNetCents
         )
-      : 0;
+      : Math.round(accommodationNetCents / safeNights);
   const depositCents = Math.min(
     totalCents,
-    Math.max(MIN_NIGHTLY_CENTS, dynamicRates.firstNightCents - firstNightShare)
+    Math.max(MIN_NIGHTLY_CENTS, adjustedFirstNightCents)
   );
 
   let effectivePlan: PaymentPlan = params.paymentPlan;
-  if (safeNights === 1) {
+  if (ratePlanEval.plan.requiresFullPayment) {
+    effectivePlan = "full";
+  } else if (safeNights === 1) {
     effectivePlan = "full";
   } else if (!params.settings.allow_full_payment_at_checkout) {
     effectivePlan = "deposit";
@@ -369,9 +382,14 @@ export function calculateDynamicStayPricing(params: {
   const remainingBalanceCents = Math.max(0, totalCents - chargeNowCents);
 
   // Split tax-inclusive stay total into exact room + add-on + tax/fee line items
-  const stayLabel = promoResult.appliedCode
-    ? `Accommodation (${safeNights} ${safeNights === 1 ? "Night" : "Nights"} · Promo ${promoResult.appliedCode})`
-    : `Accommodation (${safeNights} ${safeNights === 1 ? "Night" : "Nights"})`;
+  const planSuffix =
+    ratePlanEval.plan.key !== "flexible"
+      ? ` · ${ratePlanEval.plan.label}`
+      : "";
+  const promoSuffix = promoResult.appliedCode
+    ? ` · Promo ${promoResult.appliedCode}`
+    : "";
+  const stayLabel = `Accommodation (${safeNights} ${safeNights === 1 ? "Night" : "Nights"}${planSuffix}${promoSuffix})`;
 
   const roomSplit = splitInclusiveTotalCents(
     accommodationNetCents,
@@ -427,6 +445,9 @@ export function calculateDynamicStayPricing(params: {
       nightlyRates: dynamicRates.nightlyRates,
       appliedRateRules: dynamicRates.appliedRuleNames,
       accommodationGrossCents: dynamicRates.accommodationGrossCents,
+      ratePlan: ratePlanEval.plan.key,
+      ratePlanLabel: ratePlanEval.plan.label,
+      ratePlanAdjustmentCents: ratePlanEval.adjustmentCents,
       promoCode: promoResult.appliedCode,
       promoLabel: promoResult.label,
       promoError: promoResult.error,
