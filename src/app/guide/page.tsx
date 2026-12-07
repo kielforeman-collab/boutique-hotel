@@ -3,9 +3,8 @@
 import { 
   Utensils, Dumbbell, Car, ConciergeBell, 
   Wifi, ShieldCheck, Clock, Waves, 
-  MapPin, PhoneCall, ArrowRight 
+  PhoneCall 
 } from "lucide-react";
-import Link from "next/link";
 
 const categories = [
   {
@@ -66,7 +65,7 @@ export default function HotelGuidePage() {
     <main className="min-h-screen bg-white dark:bg-zinc-950">
       
       {/* Hero Section – أنظف وأوضح */}
-      <section className="relative h-[50vh] md:h-[60vh] flex items-center justify-center overflow-hidden bg-zinc-900">
+      <section className="relative min-h-[50vh] md:min-h-[60vh] pt-20 flex items-center justify-center overflow-hidden bg-zinc-900">
         <div className="absolute inset-0">
           <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1566073771259-6a8506099945')] bg-cover bg-center opacity-35 scale-105" />
           <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/40 to-transparent" />
@@ -93,7 +92,7 @@ export default function HotelGuidePage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 xl:gap-20">
           
           {/* Sidebar – Left Column (Sticky) */}
-          <div className="lg:col-span-4 lg:sticky lg:top-24 h-fit space-y-8">
+          <div className="lg:col-span-4 lg:sticky lg:top-28 h-fit space-y-8">
             <div>
               <h2 className="text-3xl lg:text-4xl font-light text-zinc-900 dark:text-white tracking-tight mb-5">
                 Your Stay, Elevated.
@@ -113,7 +112,7 @@ export default function HotelGuidePage() {
                     Front Desk
                   </p>
                   <p className="text-base font-medium text-zinc-900 dark:text-white">
-                    Dial '0' from your room
+                    Dial &lsquo;0&rsquo; from your room
                   </p>
                 </div>
               </div>

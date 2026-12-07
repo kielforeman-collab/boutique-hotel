@@ -22,7 +22,7 @@ export default function HeroSection({
   checkoutHour = 12,
 }: HeroSectionProps) {
   return (
-    <section className="relative h-screen min-h-[800px] w-full flex items-center justify-center overflow-hidden bg-zinc-950">
+    <section className="relative h-screen min-h-[800px] w-full pt-20 flex items-center justify-center overflow-hidden bg-zinc-950">
       {/* Background Image with subtle zoom & overlay */}
       <div className="absolute inset-0 z-0">
        <Image

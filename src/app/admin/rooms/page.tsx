@@ -123,7 +123,7 @@ export default function AdminRoomsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50/50 px-4 pt-15 pb-10 md:px-8 lg:px-12">
+    <div className="max-w-7xl mx-auto pb-12">
       {/* Header */}
       <div className="mb-10 flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
         <div>

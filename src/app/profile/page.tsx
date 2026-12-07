@@ -89,10 +89,10 @@ export default async function ProfilePage() {
 
   return (
     <main className="min-h-screen bg-[#F8FAFC] pb-24 text-slate-900 selection:bg-amber-100">
-      <div className="h-[40vh] bg-slate-950 relative overflow-hidden">
+      <div className="min-h-[300px] pb-28 bg-slate-950 relative overflow-hidden">
         <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1571896349842-33c89424de2d')] bg-cover bg-center opacity-30 scale-105 blur-[2px]" />
         <div className="absolute inset-0 bg-gradient-to-b from-transparent via-slate-950/60 to-slate-950" />
-        <div className="max-w-7xl mx-auto px-6 pt-24 relative z-10">
+        <div className="max-w-7xl mx-auto px-6 pt-28 relative z-10">
           <Link
             href="/"
             className="inline-flex items-center gap-2 text-white/60 hover:text-amber-400 transition-all font-bold text-[10px] uppercase tracking-[0.3em] group"

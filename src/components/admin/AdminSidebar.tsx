@@ -35,9 +35,9 @@ export default function AdminSidebar() {
   const pathname = usePathname()
 
   return (
-    <aside className="fixed left-0 top-20 h-[calc(100vh-5rem)] w-64 bg-white border-r border-slate-200 hidden md:flex flex-col p-4 z-40">
+    <aside className="fixed left-0 top-20 h-[calc(100vh-5rem)] w-64 bg-white border-r border-slate-200 hidden md:flex flex-col p-4 z-30">
       {/* قسم العنوان الفرعي */}
-      <div className="mb-6 px-4 py-3 bg-slate-50 rounded-xl border border-slate-100">
+      <div className="mb-6 px-4 py-3 bg-slate-50 rounded-xl border border-slate-100 shrink-0">
         <div className="flex items-center gap-2 text-amber-600 mb-1">
           <ShieldCheck size={16} />
           <span className="text-[10px] font-black uppercase tracking-widest">Control Panel</span>
@@ -46,10 +46,11 @@ export default function AdminSidebar() {
       </div>
 
       {/* روابط القائمة */}
-      <nav className="flex-1 space-y-1">
+      <nav className="flex-1 space-y-1 overflow-y-auto pr-1">
         {adminLinks.map((link) => {
           const Icon = link.icon
-          const isActive = pathname === link.href
+          const isActive =
+            pathname === link.href || pathname.startsWith(`${link.href}/`)
 
           return (
             <Link

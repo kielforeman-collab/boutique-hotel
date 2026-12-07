@@ -209,7 +209,7 @@ function CheckoutPageContent() {
   const todayStr = new Date().toISOString().split("T")[0];
 
   return (
-    <main className="min-h-screen bg-slate-50/50 pt-24 pb-20 text-slate-900">
+    <main className="min-h-screen bg-slate-50/50 pt-28 pb-20 text-slate-900">
       <div className="max-w-6xl mx-auto px-4 md:px-8">
         {/* Navigation Breadcrumb */}
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-slate-400 mb-8">

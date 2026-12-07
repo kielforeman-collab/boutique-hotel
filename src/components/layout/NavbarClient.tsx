@@ -44,7 +44,7 @@ export default function NavbarClient({ user, isAdmin }: NavbarClientProps) {
       {/* =======================
           DESKTOP NAVBAR
       ======================== */}
-      <nav className="fixed top-0 z-[100] w-full bg-white/95 backdrop-blur-xl border-b border-slate-200/80 h-20 flex items-center transition-all duration-300">
+      <nav className="fixed top-0 z-40 w-full bg-white/95 backdrop-blur-xl border-b border-slate-200/80 h-20 flex items-center transition-all duration-300">
         <div className="container mx-auto px-4 md:px-8 flex justify-between items-center">
           {/* --- LOGO --- */}
           <Link href="/" className="flex items-center gap-3 group">
@@ -208,7 +208,7 @@ export default function NavbarClient({ user, isAdmin }: NavbarClientProps) {
       {/* =======================
     MOBILE BOTTOM NAV
 ======================== */}
-      <div className="md:hidden fixed bottom-0 left-0 z-[100] w-full pb-safe">
+      <div className="md:hidden fixed bottom-0 left-0 z-40 w-full pb-safe">
         <div className="bg-white/95 backdrop-blur-xl border-t border-slate-200 shadow-[0_-10px_40px_rgba(0,0,0,0.1)] px-6 h-[5.5rem] flex items-center justify-between pb-2">
           {/* Home - زي ما هي */}
           <MobileNavLink

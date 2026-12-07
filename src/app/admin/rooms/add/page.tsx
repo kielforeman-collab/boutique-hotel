@@ -87,7 +87,7 @@ export default function AddRoomPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto py-12 px-4 mb-20 font-sans">
+    <div className="max-w-4xl mx-auto pt-2 pb-12 font-sans">
       <Card className="shadow-[0_20px_50px_rgba(0,0,0,0.1)] rounded-[2.5rem] border-none overflow-hidden bg-white">
         <CardHeader className="bg-gray-50/50 border-b border-gray-100 p-8">
           <CardTitle className="text-3xl font-black text-gray-900 flex items-center gap-3">

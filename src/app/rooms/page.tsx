@@ -35,7 +35,7 @@ export default function AllRoomsPage() {
   if (error) return <ErrorState message={error} />;
 
   return (
-    <main className="min-h-screen bg-white dark:bg-zinc-950 pt-20 sm:pt-28 pb-16 lg:pb-32">
+    <main className="min-h-screen bg-white dark:bg-zinc-950 pt-28 sm:pt-32 pb-16 lg:pb-32">
       {/* Container مرن يتغير عرضه حسب الشاشة */}
       <div className="max-w-[1400px] mx-auto px-4 sm:px-8 lg:px-12">
         {/* رأس الصفحة - Responsive Alignment */}

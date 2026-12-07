@@ -6,6 +6,7 @@ import "./globals.css";
 // استدعاء المكونات الأساسية للهيكل
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
+import AdminAwareFooter from "@/components/layout/AdminAwareFooter";
 import { Toaster } from "@/components/ui/sonner";
 
 const geistSans = Geist({
@@ -38,7 +39,9 @@ export default function RootLayout({
         <main className="flex-grow">
           {children}
         </main>
-        <Footer />
+        <AdminAwareFooter>
+          <Footer />
+        </AdminAwareFooter>
         <Toaster richColors position="top-right" />
       </body>
     </html>
