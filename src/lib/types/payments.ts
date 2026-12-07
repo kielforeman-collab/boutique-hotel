@@ -25,6 +25,11 @@ export interface SecretHints {
 }
 
 export interface PublicHotelSettings {
+  hotel_name: string;
+  hotel_tagline: string;
+  contact_phone: string;
+  contact_email: string;
+  contact_address: string;
   currency: string;
   timezone: string;
   checkin_hour: number;
@@ -150,6 +155,12 @@ export const DEFAULT_TAX_AND_FEE_ITEMS: TaxAndFeeItem[] = [
 ];
 
 export const DEFAULT_HOTEL_SETTINGS: PublicHotelSettings = {
+  hotel_name: "LuxeStay",
+  hotel_tagline:
+    "An intimate boutique sanctuary where timeless luxury meets effortless modern comfort.",
+  contact_phone: "+1 (416) 555-0199",
+  contact_email: "concierge@luxestay.ca",
+  contact_address: "Toronto, Ontario, Canada",
   currency: "CAD",
   timezone: "America/Toronto",
   checkin_hour: 14,
@@ -277,6 +288,11 @@ const OptionalHttpsUrlSchema = z
   );
 
 export const AdminSettingsUpdateSchema = z.object({
+  hotel_name: z.string().trim().min(1).max(80),
+  hotel_tagline: z.string().trim().min(1).max(300),
+  contact_phone: z.string().trim().max(40),
+  contact_email: z.string().trim().max(120),
+  contact_address: z.string().trim().max(160),
   currency: z.string().trim().min(3).max(3).toUpperCase(),
   timezone: z.string().trim().min(1).max(64),
   checkin_hour: z.number().int().min(0).max(23),

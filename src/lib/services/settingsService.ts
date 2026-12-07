@@ -42,6 +42,26 @@ function normalizeSettingsRow(row: Record<string, unknown> | null): PublicHotelS
     .safeParse(row.tax_and_fee_items);
 
   return {
+    hotel_name:
+      typeof row.hotel_name === "string" && row.hotel_name.trim().length > 0
+        ? row.hotel_name
+        : DEFAULT_HOTEL_SETTINGS.hotel_name,
+    hotel_tagline:
+      typeof row.hotel_tagline === "string" && row.hotel_tagline.trim().length > 0
+        ? row.hotel_tagline
+        : DEFAULT_HOTEL_SETTINGS.hotel_tagline,
+    contact_phone:
+      typeof row.contact_phone === "string"
+        ? row.contact_phone
+        : DEFAULT_HOTEL_SETTINGS.contact_phone,
+    contact_email:
+      typeof row.contact_email === "string"
+        ? row.contact_email
+        : DEFAULT_HOTEL_SETTINGS.contact_email,
+    contact_address:
+      typeof row.contact_address === "string"
+        ? row.contact_address
+        : DEFAULT_HOTEL_SETTINGS.contact_address,
     currency:
       typeof row.currency === "string" && row.currency.length === 3
         ? row.currency.toUpperCase()

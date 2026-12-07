@@ -75,6 +75,7 @@ export async function saveAdminHotelSettings(input: unknown) {
     }
 
     revalidateTag(HOTEL_SETTINGS_CACHE_TAG, "max");
+    revalidatePath("/", "layout");
     revalidatePath("/admin/settings");
     revalidatePath("/admin/dashboard");
     revalidatePath("/checkout/[id]", "page");

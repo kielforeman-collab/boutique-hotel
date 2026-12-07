@@ -113,11 +113,25 @@ CREATE TABLE IF NOT EXISTS public.hotel_settings (
   square_production_app_id TEXT NOT NULL DEFAULT '',
   square_production_location_id TEXT NOT NULL DEFAULT '',
   square_production_webhook_url TEXT NOT NULL DEFAULT '',
+  -- Hotel branding & footer contact info (editable in /admin/settings)
+  hotel_name TEXT NOT NULL DEFAULT 'LuxeStay',
+  hotel_tagline TEXT NOT NULL DEFAULT 'An intimate boutique sanctuary where timeless luxury meets effortless modern comfort.',
+  contact_phone TEXT NOT NULL DEFAULT '+1 (416) 555-0199',
+  contact_email TEXT NOT NULL DEFAULT 'concierge@luxestay.ca',
+  contact_address TEXT NOT NULL DEFAULT 'Toronto, Ontario, Canada',
   -- Masked last-4 hints for admin GUI display (never contains raw secrets)
   secret_hints JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by UUID REFERENCES auth.users(id)
 );
+
+-- Ensure branding columns exist on existing installations
+ALTER TABLE public.hotel_settings
+  ADD COLUMN IF NOT EXISTS hotel_name TEXT NOT NULL DEFAULT 'LuxeStay',
+  ADD COLUMN IF NOT EXISTS hotel_tagline TEXT NOT NULL DEFAULT 'An intimate boutique sanctuary where timeless luxury meets effortless modern comfort.',
+  ADD COLUMN IF NOT EXISTS contact_phone TEXT NOT NULL DEFAULT '+1 (416) 555-0199',
+  ADD COLUMN IF NOT EXISTS contact_email TEXT NOT NULL DEFAULT 'concierge@luxestay.ca',
+  ADD COLUMN IF NOT EXISTS contact_address TEXT NOT NULL DEFAULT 'Toronto, Ontario, Canada';
 
 INSERT INTO public.hotel_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
