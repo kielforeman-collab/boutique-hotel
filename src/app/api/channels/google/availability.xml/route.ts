@@ -24,16 +24,24 @@ export async function GET(request: NextRequest) {
       getPublicHotelSettings(),
       admin
         .from("rooms")
-        .select("id, name, price_per_night, capacity")
+        .select(
+          "id, name, price_per_night, capacity, max_adults, min_nights, max_nights, status"
+        )
         .order("created_at", { ascending: false }),
     ]);
 
-    const roomsList = (roomsRes.data ?? []) as Array<{
-      id: string;
-      name: string;
-      price_per_night: number;
-      capacity?: number;
-    }>;
+    const roomsList = (
+      (roomsRes.data ?? []) as Array<{
+        id: string;
+        name: string;
+        price_per_night: number;
+        capacity?: number;
+        max_adults?: number;
+        min_nights?: number;
+        max_nights?: number;
+        status?: string;
+      }>
+    ).filter((r) => String(r.status ?? "active") === "active");
 
     const roomsWithBlocks = await Promise.all(
       roomsList.map(async (room, idx) => {
@@ -48,6 +56,9 @@ export async function GET(request: NextRequest) {
           name: String(room.name),
           price_per_night: Number(room.price_per_night),
           capacity: Number(room.capacity ?? 2),
+          max_adults: Number(room.max_adults ?? room.capacity ?? 2),
+          min_nights: Number(room.min_nights ?? 1),
+          max_nights: Number(room.max_nights ?? 60),
           blockedRanges,
         };
       })

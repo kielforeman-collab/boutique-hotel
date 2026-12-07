@@ -350,6 +350,9 @@ export interface GoogleAriRoomInput {
   name: string;
   price_per_night: number;
   capacity?: number;
+  max_adults?: number;
+  min_nights?: number;
+  max_nights?: number;
   blockedRanges: BlockedDateRange[];
 }
 
@@ -383,6 +386,11 @@ export function buildGoogleAvailabilityXml(params: {
     const baseNightly =
       activeTaxRate > 0 ? inclusiveNightly / (1 + activeTaxRate) : inclusiveNightly;
     const taxNightly = Math.max(0, inclusiveNightly - baseNightly);
+    const occupancy = Math.max(
+      1,
+      Number(room.max_adults || room.capacity || 2)
+    );
+    const minNights = Math.max(1, Number(room.min_nights || 1));
 
     for (const checkIn of dates) {
       const checkOut = addIsoDays(checkIn, 1);
@@ -401,7 +409,8 @@ export function buildGoogleAvailabilityXml(params: {
         `    <Baserate currency="${escapeXml(currency)}">${baseNightly.toFixed(2)}</Baserate>`,
         `    <Tax currency="${escapeXml(currency)}">${taxNightly.toFixed(2)}</Tax>`,
         `    <OtherFees currency="${escapeXml(currency)}">0.00</OtherFees>`,
-        `    <Occupancy>${Math.max(1, Number(room.capacity || 2))}</Occupancy>`,
+        `    <Occupancy>${occupancy}</Occupancy>`,
+        ...(minNights > 1 ? [`    <MinStay>${minNights}</MinStay>`] : []),
         "  </Result>"
       );
     }

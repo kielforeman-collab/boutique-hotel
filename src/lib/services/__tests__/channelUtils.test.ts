@@ -112,7 +112,9 @@ describe("channelUtils", () => {
           id: "r1",
           name: "Harbour Suite",
           price_per_night: 320,
-          capacity: 2,
+          capacity: 4,
+          max_adults: 3,
+          min_nights: 2,
           blockedRanges: [
             {
               id: "b1",
@@ -129,6 +131,8 @@ describe("channelUtils", () => {
 
     assert.match(ariXml, /<Checkin>2026-12-10<\/Checkin>\n\s*<Nights>1<\/Nights>\n\s*<Inventory>0<\/Inventory>/);
     assert.match(ariXml, /<Checkin>2026-12-11<\/Checkin>\n\s*<Nights>1<\/Nights>\n\s*<Inventory>1<\/Inventory>/);
+    assert.match(ariXml, /<Occupancy>3<\/Occupancy>/);
+    assert.match(ariXml, /<MinStay>2<\/MinStay>/);
     assert.match(ariXml, /currency="CAD"/);
   });
 });

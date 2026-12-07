@@ -2,19 +2,22 @@
 
 import { useEffect, useState } from "react";
 import { getFeaturedRooms } from "@/lib/services/roomService";
+import type { SuiteRecord } from "@/lib/types/rooms";
 import RoomCard from "@/components/rooms/RoomCard";
 import { Loader2, Sparkles, ArrowRight } from "lucide-react";
 import Link from "next/link";
 
 export default function FeaturedRooms() {
-  const [rooms, setRooms] = useState<any[]>([]);
+  const [rooms, setRooms] = useState<SuiteRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function fetchRooms() {
       try {
         const data = await getFeaturedRooms();
-        const featuredOnly = data.filter((r: any) => r.is_featured === true);
+        const featuredOnly = data.filter(
+          (r) => r.is_featured === true && r.status === "active"
+        );
         setRooms(featuredOnly.slice(0, 3));
       } catch (err) {
         console.error("Error fetching featured rooms:", err);

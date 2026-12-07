@@ -7,18 +7,11 @@ import { Loader2, Sparkles, Home, AlertCircle } from "lucide-react";
 
 // استيراد الخدمات والمكونات
 import { getAllRooms } from "@/lib/services/roomService";
+import type { SuiteRecord } from "@/lib/types/rooms";
 import RoomCard from "@/components/rooms/RoomCard";
 
-interface Room {
-  id: string;
-  name: string;
-  image_url: string;
-  price_per_night: number;
-  category: string | null;
-}
-
 export default function AllRoomsPage() {
-  const [rooms, setRooms] = useState<Room[]>([]);
+  const [rooms, setRooms] = useState<SuiteRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,15 +47,17 @@ export default function AllRoomsPage() {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 sm:gap-8 lg:gap-10">
             {rooms.map((room, index) => (
-      <div
+              <div
                 key={room.id}
                 className="animate-in fade-in slide-in-from-bottom-4 duration-700 fill-mode-both"
                 style={{ animationDelay: `${index * 100}ms` }}
               >
-                <RoomCard room={{
-                  ...room,
-                  category: room.category || "Luxury Suite"
-                }} />
+                <RoomCard
+                  room={{
+                    ...room,
+                    category: room.category || "Luxury Suite",
+                  }}
+                />
               </div>
             ))}
           </div>

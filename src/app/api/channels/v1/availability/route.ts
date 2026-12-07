@@ -4,6 +4,8 @@ import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { getSuiteBlockedRanges } from "@/lib/services/availabilityService";
 import { verifyChannelApiBearer } from "@/lib/services/channelService";
 import { addIsoDays } from "@/lib/services/calendarUtils";
+import { normalizeRoomRecord, sqftToSqm } from "@/lib/services/roomUtils";
+import { AMENITY_MAP } from "@/lib/types/rooms";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +17,10 @@ export async function GET(request: NextRequest) {
     );
     if (!authorized) {
       return NextResponse.json(
-        { error: "Unauthorized. Provide a valid Bearer Channel Manager API key." },
+        {
+          error:
+            "Unauthorized. Provide a valid Bearer Channel Manager API key.",
+        },
         { status: 401 }
       );
     }
@@ -27,16 +32,20 @@ export async function GET(request: NextRequest) {
     const roomIdFilter = searchParams.get("roomId");
 
     const admin = createAdminClient();
-    let roomsQuery = admin
-      .from("rooms")
-      .select("id, name, category, price_per_night, capacity");
+    let roomsQuery = admin.from("rooms").select("*");
     if (roomIdFilter) {
       roomsQuery = roomsQuery.eq("id", roomIdFilter);
     }
 
-    const [settings, roomsRes] = await Promise.all([
+    let imagesQuery = admin.from("room_images").select("*");
+    if (roomIdFilter) {
+      imagesQuery = imagesQuery.eq("room_id", roomIdFilter);
+    }
+
+    const [settings, roomsRes, imagesRes] = await Promise.all([
       getPublicHotelSettings(),
       roomsQuery.order("created_at", { ascending: false }),
+      imagesQuery,
     ]);
 
     if (roomsRes.error) {
@@ -46,20 +55,71 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const imagesByRoom = new Map<string, Array<Record<string, unknown>>>();
+    if (!imagesRes.error) {
+      for (const img of (imagesRes.data ?? []) as Array<
+        Record<string, unknown>
+      >) {
+        const rid = String(img.room_id);
+        const list = imagesByRoom.get(rid) ?? [];
+        list.push(img);
+        imagesByRoom.set(rid, list);
+      }
+    }
+
+    // Only expose active bookable suites to external OTA / Channel Manager consumers
+    const activeRooms = ((roomsRes.data ?? []) as Array<
+      Record<string, unknown>
+    >)
+      .filter((r) => String(r.status ?? "active") === "active")
+      .map((r) => normalizeRoomRecord(r, imagesByRoom.get(String(r.id)) ?? []));
+
     const suites = await Promise.all(
-      (roomsRes.data ?? []).map(async (r, idx) => {
+      activeRooms.map(async (suite, idx) => {
         const blocked = await getSuiteBlockedRanges({
-          roomId: String(r.id),
+          roomId: suite.id,
           fromDate,
           toDate,
           skipExpireHolds: idx > 0,
         });
+
         return {
-          roomId: String(r.id),
-          name: String(r.name),
-          category: String(r.category ?? "Luxury"),
-          capacity: Number(r.capacity ?? 2),
-          nightlyRateDollars: Number(r.price_per_night),
+          roomId: suite.id,
+          slug: suite.slug,
+          roomNumber: suite.room_number || undefined,
+          name: suite.name,
+          shortDescription: suite.short_description,
+          category: suite.category,
+          capacity: suite.capacity,
+          maxAdults: suite.max_adults,
+          maxChildren: suite.max_children,
+          sizeSqft: suite.size_sqft,
+          sizeSqm: sqftToSqm(suite.size_sqft),
+          bathrooms: suite.bathrooms,
+          viewType: suite.view_type || undefined,
+          floorLabel: suite.floor_label || undefined,
+          bedConfiguration: suite.bed_configuration,
+          minNights: suite.min_nights,
+          maxNights: suite.max_nights,
+          petFriendly: suite.pet_friendly,
+          accessible: suite.accessible,
+          smokingAllowed: suite.smoking_allowed,
+          amenities: suite.amenities.map((key) => {
+            const def = AMENITY_MAP.get(key);
+            return {
+              key,
+              label: def?.label ?? key,
+              otaCode: def?.otaCode ?? key.toUpperCase(),
+            };
+          }),
+          images: suite.images.map((img) => ({
+            url: img.url,
+            category: img.category,
+            caption: img.caption,
+            altText: img.alt_text,
+            isCover: img.is_cover,
+          })),
+          nightlyRateDollars: suite.price_per_night,
           currency: settings.currency,
           blockedRanges: blocked.map((b) => ({
             checkIn: b.checkIn,
