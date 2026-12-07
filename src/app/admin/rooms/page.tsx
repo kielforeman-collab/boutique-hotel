@@ -1,76 +1,47 @@
 "use client";
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
-import Image from 'next/image';
-import { getAllRooms } from '@/lib/services/roomService';
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import Image from "next/image";
+import { getAllRooms } from "@/lib/services/roomService";
 import {
   deleteAdminRoom,
-  updateAdminRoom,
   updateRoomConnections,
-} from '@/lib/services/adminRoomAction';
-import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
+} from "@/lib/services/adminRoomAction";
+import { formatBedSummary } from "@/lib/services/roomUtils";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import {
   Plus,
   Trash2,
   Loader2,
   Hotel,
   AlertCircle,
+  Images,
   Link2,
   Pencil,
-  Save,
-  Star,
-  UploadCloud,
   X,
-} from 'lucide-react';
-
-interface ConnectedRoomSummary {
-  id: string;
-  name: string;
-  connection_note: string;
-}
-
-interface Room {
-  id: string;
-  name: string;
-  description?: string;
-  price_per_night: number;
-  category: string;
-  capacity?: number;
-  is_featured?: boolean;
-  image_url: string;
-  connected_rooms?: ConnectedRoomSummary[];
-}
+} from "lucide-react";
+import type { SuiteRecord } from "@/lib/types/rooms";
 
 export default function AdminRoomsPage() {
-  const [rooms, setRooms] = useState<Room[]>([]);
+  const [rooms, setRooms] = useState<SuiteRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Adjoining suites modal state
-  const [editingLinksFor, setEditingLinksFor] = useState<Room | null>(null);
+  // Quick Adjoining Suites modal state
+  const [editingLinksFor, setEditingLinksFor] = useState<SuiteRecord | null>(
+    null
+  );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [connectionNote, setConnectionNote] = useState(
-    'Connecting interior door'
+    "Connecting interior door"
   );
   const [savingLinks, setSavingLinks] = useState(false);
 
-  // Edit room modal state
-  const [editingRoom, setEditingRoom] = useState<Room | null>(null);
-  const [editName, setEditName] = useState('');
-  const [editDescription, setEditDescription] = useState('');
-  const [editPrice, setEditPrice] = useState('');
-  const [editCategory, setEditCategory] = useState('Luxury');
-  const [editCapacity, setEditCapacity] = useState(2);
-  const [editFeatured, setEditFeatured] = useState(false);
-  const [editImageFile, setEditImageFile] = useState<File | null>(null);
-  const [editImagePreview, setEditImagePreview] = useState<string>('');
-  const [savingRoom, setSavingRoom] = useState(false);
-
   const reloadRooms = async () => {
-    const data = await getAllRooms();
+    const data = await getAllRooms({ includeDrafts: true });
     if (Array.isArray(data)) {
-      setRooms(data as Room[]);
+      setRooms(data as SuiteRecord[]);
     }
   };
 
@@ -78,9 +49,9 @@ export default function AdminRoomsPage() {
     let active = true;
     async function loadRooms() {
       try {
-        const data = await getAllRooms();
+        const data = await getAllRooms({ includeDrafts: true });
         if (active && Array.isArray(data)) {
-          setRooms(data as Room[]);
+          setRooms(data as SuiteRecord[]);
         }
       } finally {
         if (active) setLoading(false);
@@ -92,63 +63,11 @@ export default function AdminRoomsPage() {
     };
   }, []);
 
-  const openEditModal = (room: Room) => {
-    setEditingRoom(room);
-    setEditName(room.name);
-    setEditDescription(room.description || '');
-    setEditPrice(String(room.price_per_night));
-    setEditCategory(room.category || 'Luxury');
-    setEditCapacity(Number(room.capacity || 2));
-    setEditFeatured(Boolean(room.is_featured));
-    setEditImageFile(null);
-    setEditImagePreview(room.image_url || '');
-  };
-
-  const handleEditImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setEditImageFile(file);
-      setEditImagePreview(URL.createObjectURL(file));
-    }
-  };
-
-  const handleSaveRoomEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingRoom) return;
-
-    try {
-      setSavingRoom(true);
-      const payload = new FormData();
-      payload.set('id', editingRoom.id);
-      payload.set('name', editName);
-      payload.set('description', editDescription);
-      payload.set('price_per_night', editPrice);
-      payload.set('category', editCategory);
-      payload.set('capacity', String(editCapacity));
-      payload.set('is_featured', String(editFeatured));
-      if (editImageFile) {
-        payload.set('image', editImageFile);
-      }
-
-      const res = await updateAdminRoom(payload);
-      if (!res.success) {
-        toast.error(res.error || 'Could not update suite.');
-        return;
-      }
-
-      await reloadRooms();
-      toast.success('Suite updated successfully.');
-      setEditingRoom(null);
-    } finally {
-      setSavingRoom(false);
-    }
-  };
-
-  const openConnectionsModal = (room: Room) => {
+  const openConnectionsModal = (room: SuiteRecord) => {
     setEditingLinksFor(room);
     setSelectedIds((room.connected_rooms ?? []).map((c) => c.id));
     setConnectionNote(
-      room.connected_rooms?.[0]?.connection_note || 'Connecting interior door'
+      room.connected_rooms?.[0]?.connection_note || "Connecting interior door"
     );
   };
 
@@ -170,19 +89,23 @@ export default function AdminRoomsPage() {
         connectionNote,
       });
       if (!res.success) {
-        toast.error(res.error || 'Could not save adjoining suites.');
+        toast.error(res.error || "Could not save adjoining suites.");
         return;
       }
       await reloadRooms();
-      toast.success('Adjoining suites updated.');
+      toast.success("Adjoining suites updated.");
       setEditingLinksFor(null);
     } finally {
       setSavingLinks(false);
     }
   };
 
-  const handleDelete = async (room: Room) => {
-    if (!confirm(`Are you sure you want to permanently delete: ${room.name}?`)) return;
+  const handleDelete = async (room: SuiteRecord) => {
+    if (
+      !confirm(`Are you sure you want to permanently delete: ${room.name}?`)
+    ) {
+      return;
+    }
 
     try {
       const result = await deleteAdminRoom(room.id);
@@ -193,7 +116,7 @@ export default function AdminRoomsPage() {
       }
 
       setRooms((prev) => prev.filter((r) => r.id !== room.id));
-      toast.success("Property removed successfully!");
+      toast.success("Suite removed successfully!");
     } catch {
       toast.error("An unexpected error occurred.");
     }
@@ -201,39 +124,45 @@ export default function AdminRoomsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50/50 px-4 pt-15 pb-10 md:px-8 lg:px-12">
-      {/* Header - متجاوب تماماً */}
+      {/* Header */}
       <div className="mb-10 flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-        <div >
+        <div>
           <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-gray-900 flex items-center gap-3">
             <Hotel className="h-8 w-8 md:h-10 md:w-10 text-black" />
             Inventory
           </h1>
           <p className="mt-2 text-sm text-gray-500 font-medium">
-            Manage suites, nightly CAD rates, and adjoining/connecting room links
+            Manage suites, multi-photo galleries, hospitality specs, nightly CAD
+            rates, and adjoining links
           </p>
         </div>
 
         <Link href="/admin/rooms/add" className="w-full md:w-auto">
           <Button className="w-full md:w-auto bg-black hover:bg-zinc-800 text-white px-8 py-6 rounded-2xl font-bold shadow-xl transition-all flex items-center justify-center gap-2">
-            <Plus className="h-5 w-5" /> Add New Room
+            <Plus className="h-5 w-5" /> Add New Suite
           </Button>
         </Link>
       </div>
 
-      {/* Table Container - مع خاصية السكرول للموبايل */}
+      {/* Table Container */}
       <div className="overflow-hidden rounded-[1.5rem] md:rounded-[2rem] border border-gray-200 bg-white shadow-xl">
-        
         {loading ? (
           <div className="flex h-80 flex-col items-center justify-center gap-4">
             <Loader2 className="h-10 w-10 animate-spin text-gray-400" />
-            <p className="text-sm font-bold text-gray-400 uppercase tracking-widest text-center px-4">Updating Database...</p>
+            <p className="text-sm font-bold text-gray-400 uppercase tracking-widest text-center px-4">
+              Loading Suites...
+            </p>
           </div>
         ) : rooms.length === 0 ? (
           <div className="flex h-80 flex-col items-center justify-center gap-4 text-gray-400 p-6 text-center">
             <AlertCircle className="h-16 w-16 opacity-20" />
-            <p className="text-xl font-light">No rooms found in your inventory.</p>
+            <p className="text-xl font-light">
+              No rooms found in your inventory.
+            </p>
             <Link href="/admin/rooms/add">
-              <Button variant="outline" className="mt-2 rounded-xl border-2">Add First Property</Button>
+              <Button variant="outline" className="mt-2 rounded-xl border-2">
+                Add First Property
+              </Button>
             </Link>
           </div>
         ) : (
@@ -241,41 +170,81 @@ export default function AdminRoomsPage() {
             <table className="min-w-full divide-y divide-gray-100">
               <thead className="bg-gray-50/50">
                 <tr>
-                  <th className="px-6 py-5 text-left text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Property Details</th>
-                  <th className="hidden sm:table-cell px-6 py-5 text-left text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Type &amp; Adjoining</th>
-                  <th className="px-6 py-5 text-right text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Rate</th>
-                  <th className="px-6 py-5 text-right text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Actions</th>
+                  <th className="px-6 py-5 text-left text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">
+                    Suite &amp; Specs
+                  </th>
+                  <th className="hidden sm:table-cell px-6 py-5 text-left text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">
+                    Status, Photos &amp; Links
+                  </th>
+                  <th className="px-6 py-5 text-right text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">
+                    Rate
+                  </th>
+                  <th className="px-6 py-5 text-right text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">
+                    Actions
+                  </th>
                 </tr>
               </thead>
-              
+
               <tbody className="divide-y divide-gray-50 bg-white">
                 {rooms.map((room) => (
-                  <tr key={room.id} className="group hover:bg-gray-50/50 transition-all duration-200">
+                  <tr
+                    key={room.id}
+                    className="group hover:bg-gray-50/50 transition-all duration-200"
+                  >
                     <td className="px-6 py-6">
                       <div className="flex items-center gap-4">
-                        <div className="relative h-12 w-12 md:h-16 md:w-16 flex-shrink-0 overflow-hidden rounded-xl md:rounded-2xl shadow-md border border-gray-100">
-                          <Image
-                            src={room.image_url || '/placeholder-room.jpg'}
-                            alt={room.name}
-                            fill
-                            // هنا حل مشكلة التحذير - بنعرفه إن الصورة صغيرة
-                            sizes="(max-width: 768px) 48px, 64px"
-                            className="object-cover transition-transform duration-500 group-hover:scale-110"
-                            priority={false}
-                          />
+                        <div className="relative h-14 w-16 md:h-16 md:w-20 flex-shrink-0 overflow-hidden rounded-xl md:rounded-2xl shadow-md border border-gray-100 bg-slate-100">
+                          {room.image_url && (
+                            <Image
+                              src={room.image_url}
+                              alt={room.name}
+                              fill
+                              sizes="80px"
+                              className="object-cover transition-transform duration-500 group-hover:scale-110"
+                              priority={false}
+                            />
+                          )}
                         </div>
-                        <div className="max-w-[140px] md:max-w-none truncate">
-                          <div className="text-sm md:text-lg font-bold text-gray-900 leading-tight mb-1 truncate">{room.name}</div>
-                          <div className="text-[9px] font-mono text-gray-400 uppercase">ID: {room.id.slice(0, 8)}</div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm md:text-base font-bold text-gray-900 leading-tight truncate">
+                              {room.name}
+                            </span>
+                            {room.room_number && (
+                              <span className="text-[10px] font-mono font-bold text-slate-400">
+                                #{room.room_number}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-500 mt-0.5 truncate">
+                            {formatBedSummary(room.bed_configuration)} ·{" "}
+                            {room.size_sqft} sq ft
+                            {room.view_type ? ` · ${room.view_type}` : ""}
+                          </div>
                         </div>
                       </div>
                     </td>
 
-                    {/* التصنيف يختفي في الشاشات الصغيرة جداً */}
                     <td className="hidden sm:table-cell px-6 py-6">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-lg bg-zinc-100 px-3 py-1 text-[10px] font-bold uppercase text-zinc-600 border border-zinc-200">
+                        <span
+                          className={`inline-flex items-center rounded-lg px-2.5 py-1 text-[10px] font-black uppercase border ${
+                            room.status === "active"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : room.status === "draft"
+                                ? "bg-amber-50 text-amber-800 border-amber-200"
+                                : "bg-red-50 text-red-700 border-red-200"
+                          }`}
+                        >
+                          {room.status.replace(/_/g, " ")}
+                        </span>
+                        <span className="inline-flex items-center rounded-lg bg-zinc-100 px-2.5 py-1 text-[10px] font-bold uppercase text-zinc-600 border border-zinc-200">
                           {room.category}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-700 border border-slate-200">
+                          <Images className="h-3 w-3" />
+                          {room.images.length} photo
+                          {room.images.length === 1 ? "" : "s"}
                         </span>
                         {(room.connected_rooms ?? []).map((conn) => (
                           <span
@@ -292,36 +261,40 @@ export default function AdminRoomsPage() {
 
                     <td className="px-6 py-6 text-right">
                       <div className="flex flex-col items-end">
-                        <span className="text-base md:text-xl font-black text-gray-900">CA${room.price_per_night}</span>
-                        <span className="hidden md:inline text-[9px] font-bold text-gray-400 uppercase">Per Night</span>
+                        <span className="text-base md:text-xl font-black text-gray-900">
+                          CA${room.price_per_night}
+                        </span>
+                        <span className="hidden md:inline text-[9px] font-bold text-gray-400 uppercase">
+                          Per Night
+                        </span>
                       </div>
                     </td>
 
                     <td className="px-6 py-6 text-right">
                       <div className="inline-flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => openEditModal(room)}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 p-2.5 md:px-4 md:py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-900 hover:text-white transition-all duration-200 border border-slate-200 shadow-sm"
-                          title="Edit Suite"
+                        <Link
+                          href={`/admin/rooms/${room.id}/edit`}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 p-2.5 md:px-4 md:py-2.5 text-xs font-bold text-white hover:bg-amber-600 transition-all duration-200 shadow-sm"
+                          title="Edit Suite & Photo Gallery"
                         >
                           <Pencil className="h-4 w-4" />
                           <span className="hidden lg:inline">Edit</span>
-                        </button>
+                        </Link>
                         <button
                           onClick={() => openConnectionsModal(room)}
                           className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 p-2.5 md:px-4 md:py-2.5 text-xs font-bold text-amber-800 hover:bg-amber-600 hover:text-white transition-all duration-200 border border-amber-200 shadow-sm"
                           title="Manage Adjoining Suites"
                         >
                           <Link2 className="h-4 w-4" />
-                          <span className="hidden lg:inline">Adjoining</span>
+                          <span className="hidden xl:inline">Adjoining</span>
                         </button>
                         <button
                           onClick={() => handleDelete(room)}
                           className="inline-flex items-center justify-center gap-2 rounded-xl bg-red-50 p-2.5 md:px-4 md:py-2.5 text-xs font-bold text-red-600 hover:bg-red-600 hover:text-white transition-all duration-300 border border-red-100 shadow-sm"
-                          title="Delete Room"
+                          title="Delete Suite"
                         >
                           <Trash2 className="h-4 w-4" />
-                          <span className="hidden lg:inline">Delete</span>
+                          <span className="hidden xl:inline">Delete</span>
                         </button>
                       </div>
                     </td>
@@ -333,7 +306,7 @@ export default function AdminRoomsPage() {
         )}
       </div>
 
-      {/* Adjoining / Connected Suites Modal */}
+      {/* Quick Adjoining Suites Modal */}
       {editingLinksFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
           <div className="w-full max-w-lg rounded-3xl bg-white p-6 md:p-8 shadow-2xl border border-slate-200 space-y-5">
@@ -346,7 +319,8 @@ export default function AdminRoomsPage() {
                   {editingLinksFor.name}
                 </h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Select suites physically connected to this room. Links are saved symmetrically.
+                  Select suites physically connected to this room. Links are
+                  saved symmetrically.
                 </p>
               </div>
               <button
@@ -367,8 +341,8 @@ export default function AdminRoomsPage() {
                       key={candidate.id}
                       className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
                         checked
-                          ? 'bg-amber-50 border-amber-300'
-                          : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                          ? "bg-amber-50 border-amber-300"
+                          : "bg-slate-50 border-slate-200 hover:bg-slate-100"
                       }`}
                     >
                       <div>
@@ -376,7 +350,8 @@ export default function AdminRoomsPage() {
                           {candidate.name}
                         </p>
                         <p className="text-xs text-slate-500">
-                          {candidate.category} · CA${candidate.price_per_night}/night
+                          {candidate.category} · CA${candidate.price_per_night}
+                          /night
                         </p>
                       </div>
                       <input
@@ -427,184 +402,6 @@ export default function AdminRoomsPage() {
               </Button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Edit Suite Modal */}
-      {editingRoom && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <form
-            onSubmit={handleSaveRoomEdit}
-            className="w-full max-w-2xl rounded-3xl bg-white p-6 md:p-8 shadow-2xl border border-slate-200 space-y-5 my-auto"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-widest text-amber-600">
-                  Edit Suite Details
-                </p>
-                <h2 className="text-xl font-black text-slate-900 mt-0.5">
-                  {editingRoom.name}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingRoom(null)}
-                className="p-2 rounded-xl text-slate-400 hover:text-slate-900 hover:bg-slate-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">
-                  Suite Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold outline-none focus:ring-2 focus:ring-amber-500"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">
-                  Nightly Rate (CAD) *
-                </label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  step="0.01"
-                  value={editPrice}
-                  onChange={(e) => setEditPrice(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-500"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">
-                  Category
-                </label>
-                <select
-                  value={editCategory}
-                  onChange={(e) => setEditCategory(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold outline-none focus:ring-2 focus:ring-amber-500"
-                >
-                  <option value="Standard">Standard</option>
-                  <option value="Suite">Suite</option>
-                  <option value="Luxury">Luxury</option>
-                  {!['Standard', 'Suite', 'Luxury'].includes(editCategory) && (
-                    <option value={editCategory}>{editCategory}</option>
-                  )}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">
-                  Guest Capacity
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  required
-                  value={editCapacity}
-                  onChange={(e) =>
-                    setEditCapacity(Math.max(1, parseInt(e.target.value, 10) || 1))
-                  }
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-500"
-                />
-              </div>
-
-              <div className="sm:col-span-2 space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">
-                  Description *
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  value={editDescription}
-                  onChange={(e) => setEditDescription(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm outline-none focus:ring-2 focus:ring-amber-500"
-                />
-              </div>
-
-              <div className="sm:col-span-2 flex items-center justify-between p-3.5 rounded-2xl bg-amber-50/60 border border-amber-100">
-                <label
-                  htmlFor="edit-featured"
-                  className="flex items-center gap-2 text-xs font-bold text-amber-900 cursor-pointer"
-                >
-                  <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
-                  Feature this suite on the homepage
-                </label>
-                <input
-                  id="edit-featured"
-                  type="checkbox"
-                  checked={editFeatured}
-                  onChange={(e) => setEditFeatured(e.target.checked)}
-                  className="h-5 w-5 accent-amber-600 cursor-pointer"
-                />
-              </div>
-
-              <div className="sm:col-span-2 space-y-2">
-                <label className="text-xs font-bold text-slate-700">
-                  Suite Photo (optional — leave unchanged to keep current photo)
-                </label>
-                <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 rounded-2xl border border-slate-200 bg-slate-50">
-                  {editImagePreview && (
-                    <div className="relative h-20 w-28 rounded-xl overflow-hidden border border-slate-200 shrink-0 bg-white">
-                      <Image
-                        src={editImagePreview}
-                        alt={editName || 'Suite preview'}
-                        fill
-                        unoptimized={editImagePreview.startsWith('blob:')}
-                        sizes="112px"
-                        className="object-cover"
-                      />
-                    </div>
-                  )}
-                  <label className="flex-1 w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-dashed border-slate-300 bg-white hover:border-slate-900 cursor-pointer text-xs font-bold text-slate-700 transition-colors">
-                    <UploadCloud className="h-4 w-4 text-amber-600" />
-                    {editImageFile
-                      ? editImageFile.name
-                      : 'Upload Replacement Image (JPG, PNG, WebP, AVIF)'}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      onChange={handleEditImageChange}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setEditingRoom(null)}
-                className="rounded-xl"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={savingRoom}
-                className="rounded-xl bg-slate-900 hover:bg-amber-600 text-white font-bold"
-              >
-                {savingRoom ? (
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                ) : (
-                  <Save className="h-4 w-4 mr-2" />
-                )}
-                Save Changes
-              </Button>
-            </div>
-          </form>
         </div>
       )}
     </div>

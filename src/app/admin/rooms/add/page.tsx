@@ -73,8 +73,12 @@ export default function AddRoomPage() {
         return;
       }
 
-      toast.success("The room has been added successfully.");
-      router.push("/admin/rooms");
+      toast.success(
+        "Suite created! Add gallery photos, amenities, and specs next."
+      );
+      router.push(
+        res.roomId ? `/admin/rooms/${res.roomId}/edit` : "/admin/rooms"
+      );
     } catch {
       toast.error("Something went wrong. Please try again.");
     } finally {
