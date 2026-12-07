@@ -64,7 +64,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Suite not found." }, { status: 404 });
     }
 
+    const currentStatus = String(room.housekeeping_status ?? "clean");
     const now = new Date().toISOString();
+
+    // Only transition suites that actually need cleaning; never regress clean or out_of_order suites
+    if (currentStatus !== "dirty" && currentStatus !== "in_progress") {
+      return NextResponse.json({
+        success: true,
+        alreadyUpdated: true,
+        roomName: String(room.name ?? "Suite"),
+        roomNumber: room.room_number ? String(room.room_number) : "",
+        status: currentStatus,
+        updatedAt: now,
+      });
+    }
+
     const patch: Record<string, unknown> = {
       housekeeping_status: "inspecting",
       housekeeping_updated_at: now,
@@ -76,7 +90,8 @@ export async function POST(request: NextRequest) {
     const { error: updateErr } = await admin
       .from("rooms")
       .update(patch)
-      .eq("id", roomId);
+      .eq("id", roomId)
+      .in("housekeeping_status", ["dirty", "in_progress"]);
 
     if (updateErr) {
       console.error("Cleaner ready update error:", updateErr.message);

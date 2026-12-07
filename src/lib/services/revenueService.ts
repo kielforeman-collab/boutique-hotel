@@ -127,12 +127,13 @@ export async function lookupPromoCode(
   if (!cleaned) return null;
   try {
     const admin = createAdminClient();
-    const { data, error } = await admin.from("promo_codes").select("*");
+    const { data, error } = await admin
+      .from("promo_codes")
+      .select("*")
+      .eq("code", cleaned)
+      .maybeSingle();
     if (error || !data) return null;
-    const match = (data as Array<Record<string, unknown>>).find(
-      (p) => String(p.code ?? "").trim().toUpperCase() === cleaned
-    );
-    return match ? normalizePromoCode(match) : null;
+    return normalizePromoCode(data as Record<string, unknown>);
   } catch {
     return null;
   }

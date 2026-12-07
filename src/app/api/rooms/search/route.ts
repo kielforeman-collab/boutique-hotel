@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
       ""
     ).trim();
 
-    await expireStaleBookingHolds();
+    await expireStaleBookingHolds({ minIntervalMs: 30_000 });
 
     const admin = createAdminClient();
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -64,8 +64,9 @@ export async function GET(request: NextRequest) {
       ]);
 
     if (roomsRes.error) {
+      console.error("Rooms search query error:", roomsRes.error.message);
       return NextResponse.json(
-        { error: roomsRes.error.message },
+        { error: "Failed to load suite availability." },
         { status: 500 }
       );
     }

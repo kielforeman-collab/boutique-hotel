@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { verifyGuestBookingToken } from "@/lib/guestToken";
+import { checkRateLimit } from "@/lib/security";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import { checkSuiteAvailability } from "@/lib/services/availabilityService";
@@ -16,6 +17,7 @@ import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
 import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
 import { sendBookingConfirmationEmail } from "@/lib/services/emailService";
 import { issueSquareRefundsForAmount } from "@/lib/services/squareRefundService";
+import { restoreVoucherPaymentsForBooking } from "@/lib/services/voucherService";
 import type { SelectedAddonSnapshot } from "@/lib/types/revenue";
 
 export const runtime = "nodejs";
@@ -45,6 +47,24 @@ export async function POST(request: NextRequest) {
 
     const { bookingId, guestToken, checkIn, checkOut, previewOnly } =
       parsed.data;
+
+    const clientIp =
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      request.headers.get("x-real-ip")?.trim() ||
+      "unknown";
+    const rl = checkRateLimit({
+      key: `reschedule:${clientIp}:${bookingId}`,
+      maxRequests: previewOnly ? 30 : 8,
+      windowMs: 5 * 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many reschedule requests. Please wait ${rl.retryAfterSeconds}s and try again.`,
+        },
+        { status: 429 }
+      );
+    }
 
     const admin = createAdminClient();
     const { data: booking } = await admin
@@ -230,8 +250,10 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // Optimistic concurrency guard: only one concurrent reschedule can win the update
     const nowIso = new Date().toISOString();
-    const { error: updateErr } = await admin
+    const priorUpdatedAt = booking.updated_at ? String(booking.updated_at) : null;
+    let updateQuery = admin
       .from("bookings")
       .update({
         check_in: checkIn,
@@ -251,7 +273,16 @@ export async function POST(request: NextRequest) {
         rescheduled_at: nowIso,
         updated_at: nowIso,
       })
-      .eq("id", booking.id);
+      .eq("id", booking.id)
+      .eq("status", "confirmed");
+
+    if (priorUpdatedAt) {
+      updateQuery = updateQuery.eq("updated_at", priorUpdatedAt);
+    }
+
+    const { data: lockedBooking, error: updateErr } = await updateQuery
+      .select("id")
+      .maybeSingle();
 
     if (updateErr) {
       if (updateErr.code === "23P01") {
@@ -267,20 +298,44 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Automatically refund any overpayment credit back to the original Square card
+    if (!lockedBooking) {
+      return NextResponse.json(
+        {
+          error:
+            "This reservation was just updated in another request. Please refresh and try again.",
+        },
+        { status: 409 }
+      );
+    }
+
+    // Refund any overpayment credit: restore gift vouchers first (never cash), then refund Square
     let refundedCreditCents = 0;
     let pendingCreditCents = creditDueCents;
     if (creditDueCents > 0) {
       try {
-        const refundResult = await issueSquareRefundsForAmount({
+        const voucherRestoredCents = await restoreVoucherPaymentsForBooking({
           bookingId: String(booking.id),
-          targetRefundCents: creditDueCents,
-          reason: `Reschedule rate adjustment (${checkIn} to ${checkOut})`,
-          initiatedBy: actingUserId,
-          isAdminOverride: isAdminUser,
-          idempotencyScope: `reschedule:${nowIso}:${checkIn}:${checkOut}`,
+          targetCents: creditDueCents,
+          note: `Reschedule rate adjustment (${checkIn} to ${checkOut})`,
         });
-        refundedCreditCents = refundResult.totalRefundedThisCall;
+        refundedCreditCents += voucherRestoredCents;
+
+        const remainingCardRefundCents = Math.max(
+          0,
+          creditDueCents - voucherRestoredCents
+        );
+        if (remainingCardRefundCents > 0) {
+          const idempotencyVersion = priorUpdatedAt ?? String(booking.id);
+          const refundResult = await issueSquareRefundsForAmount({
+            bookingId: String(booking.id),
+            targetRefundCents: remainingCardRefundCents,
+            reason: `Reschedule rate adjustment (${checkIn} to ${checkOut})`,
+            initiatedBy: actingUserId,
+            isAdminOverride: isAdminUser,
+            idempotencyScope: `reschedule:${idempotencyVersion}:${checkIn}:${checkOut}`,
+          });
+          refundedCreditCents += refundResult.totalRefundedThisCall;
+        }
         pendingCreditCents = Math.max(0, creditDueCents - refundedCreditCents);
       } catch (refundErr) {
         console.error(

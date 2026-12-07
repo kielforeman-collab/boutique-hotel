@@ -4,10 +4,22 @@ import { createAdminClient } from "@/utils/supabase/admin";
 import { incrementPromoCodeUsage } from "@/lib/services/revenueService";
 import { sendBookingConfirmationEmail } from "@/lib/services/emailService";
 
+let lastHoldExpiryRunMs = 0;
+
 /**
  * Expires stale pending_payment booking holds so abandoned checkouts release inventory immediately.
+ * Read-heavy endpoints can pass `minIntervalMs` (e.g., 30_000) to avoid write-on-read amplification.
  */
-export async function expireStaleBookingHolds(): Promise<void> {
+export async function expireStaleBookingHolds(options?: {
+  minIntervalMs?: number;
+}): Promise<void> {
+  const minInterval = options?.minIntervalMs ?? 0;
+  const nowMs = Date.now();
+  if (minInterval > 0 && nowMs - lastHoldExpiryRunMs < minInterval) {
+    return;
+  }
+  lastHoldExpiryRunMs = nowMs;
+
   try {
     const admin = createAdminClient();
     const { error } = await admin.rpc("expire_stale_booking_holds");
@@ -128,12 +140,9 @@ export async function recomputeBookingRollup(bookingId: string) {
     .single();
 
   if (booking.status !== "confirmed" && nextStatus === "confirmed") {
-    if (booking.promo_code) {
-      await incrementPromoCodeUsage(String(booking.promo_code));
-    }
-
-    // Atomically claim confirmation_email_sent_at so concurrent rollups send at most once
-    let shouldSendEmail = true;
+    // Atomically claim confirmation_email_sent_at so concurrent rollups
+    // increment promo usage and dispatch confirmation email at most once.
+    let claimedConfirmation = true;
     try {
       const { data: claimed, error: claimErr } = await admin
         .from("bookings")
@@ -143,13 +152,16 @@ export async function recomputeBookingRollup(bookingId: string) {
         .select("id")
         .maybeSingle();
       if (!claimErr) {
-        shouldSendEmail = Boolean(claimed);
+        claimedConfirmation = Boolean(claimed);
       }
     } catch {
-      // Pre-migration DB without confirmation_email_sent_at falls back to sending once
+      // Pre-migration DB without confirmation_email_sent_at falls back to running once
     }
 
-    if (shouldSendEmail) {
+    if (claimedConfirmation) {
+      if (booking.promo_code) {
+        await incrementPromoCodeUsage(String(booking.promo_code));
+      }
       await sendBookingConfirmationEmail(bookingId);
     }
   }

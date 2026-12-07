@@ -52,8 +52,9 @@ export default async function AdminGuestsPage() {
       .select(
         "id, confirmation_code, guest_name, guest_email, guest_phone, check_in, check_out, nights, status, amount_paid_cents, amount_refunded_cents, currency, rooms(name)"
       )
-      .order("check_in", { ascending: false }),
-    admin.from("guest_profiles").select("*"),
+      .order("check_in", { ascending: false })
+      .limit(2000),
+    admin.from("guest_profiles").select("*").limit(1000),
     getPublicHotelSettings(),
   ]);
 

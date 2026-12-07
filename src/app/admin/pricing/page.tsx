@@ -57,7 +57,8 @@ export default async function AdminPricingPage() {
       admin
         .from("gift_vouchers")
         .select("*")
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false })
+        .limit(500),
       getPublicHotelSettings(),
     ]);
 

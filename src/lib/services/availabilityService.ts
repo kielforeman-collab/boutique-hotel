@@ -28,7 +28,7 @@ export async function getSuiteBlockedRanges(params: {
   skipExpireHolds?: boolean;
 }): Promise<BlockedDateRange[]> {
   if (!params.skipExpireHolds) {
-    await expireStaleBookingHolds();
+    await expireStaleBookingHolds({ minIntervalMs: 30_000 });
   }
 
   const admin = createAdminClient();

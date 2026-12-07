@@ -50,8 +50,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const clientIp =
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      request.headers.get("x-real-ip")?.trim() ||
+      "unknown";
     const rl = checkRateLimit({
-      key: user ? `sq-balance-link:${user.id}` : `sq-balance-link:guest:${bookingId}`,
+      key: user
+        ? `sq-balance-link:${user.id}`
+        : `sq-balance-link:guest:${clientIp}:${bookingId}`,
       maxRequests: 10,
       windowMs: 60_000,
     });
@@ -115,8 +121,12 @@ export async function POST(request: NextRequest) {
     const totalCents =
       Number(booking.amount_total_cents || 0) ||
       Math.round(Number(booking.total_price || 0) * 100);
-    const paidCents = Number(booking.amount_paid_cents || 0);
-    const remainingBalanceCents = Math.max(0, totalCents - paidCents);
+    const netPaidCents = Math.max(
+      0,
+      Number(booking.amount_paid_cents || 0) -
+        Number(booking.amount_refunded_cents || 0)
+    );
+    const remainingBalanceCents = Math.max(0, totalCents - netPaidCents);
 
     if (remainingBalanceCents <= 0) {
       return NextResponse.json(

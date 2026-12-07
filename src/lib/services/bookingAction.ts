@@ -136,67 +136,20 @@ export async function cancelBooking(bookingId: string, guestToken?: string) {
       let remainingRefundTarget = eligibility.refundableCents;
 
       // 1. Restore voucher-paid portions back to gift_vouchers (never cash)
-      const { data: voucherPayments } = await admin
-        .from("booking_payments")
-        .select("id, amount_cents, refunded_cents")
-        .eq("booking_id", lockedBooking.id)
-        .eq("method", "gift_voucher")
-        .in("status", ["completed", "partially_refunded"]);
-
-      const voucherPaidNet = (voucherPayments ?? []).reduce(
-        (sum, p) =>
-          sum +
-          Math.max(
-            0,
-            Number(p.amount_cents || 0) - Number(p.refunded_cents || 0)
-          ),
-        0
+      const { restoreVoucherPaymentsForBooking } = await import(
+        "@/lib/services/voucherService"
       );
-
-      if (voucherPaidNet > 0) {
-        const targetVoucherRestore = Math.min(
-          remainingRefundTarget,
-          voucherPaidNet
+      const restoredCents = await restoreVoucherPaymentsForBooking({
+        bookingId: lockedBooking.id,
+        targetCents: remainingRefundTarget,
+        note: "Restored on booking cancellation",
+      });
+      if (restoredCents > 0) {
+        refundedCents += restoredCents;
+        remainingRefundTarget = Math.max(
+          0,
+          remainingRefundTarget - restoredCents
         );
-        const { restoreGiftVouchersForBooking } = await import(
-          "@/lib/services/voucherService"
-        );
-        const restoredCents = await restoreGiftVouchersForBooking({
-          bookingId: lockedBooking.id,
-          targetRestoreCents: targetVoucherRestore,
-          note: "Restored on booking cancellation",
-        });
-
-        if (restoredCents > 0) {
-          let toMark = restoredCents;
-          for (const vp of voucherPayments ?? []) {
-            if (toMark <= 0) break;
-            const avail = Math.max(
-              0,
-              Number(vp.amount_cents || 0) - Number(vp.refunded_cents || 0)
-            );
-            const chunk = Math.min(toMark, avail);
-            if (chunk <= 0) continue;
-            const nextRefunded = Number(vp.refunded_cents || 0) + chunk;
-            await admin
-              .from("booking_payments")
-              .update({
-                refunded_cents: nextRefunded,
-                status:
-                  nextRefunded >= Number(vp.amount_cents || 0)
-                    ? "refunded"
-                    : "partially_refunded",
-                updated_at: new Date().toISOString(),
-              })
-              .eq("id", vp.id);
-            toMark -= chunk;
-          }
-          refundedCents += restoredCents;
-          remainingRefundTarget = Math.max(
-            0,
-            remainingRefundTarget - restoredCents
-          );
-        }
       }
 
       // 2. Refund remaining card-paid portion via Square

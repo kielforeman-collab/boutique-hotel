@@ -41,11 +41,18 @@ async function handlePreArrivalCron(request: NextRequest) {
     const settings = await getPublicHotelSettings();
     const todayStr = getTodayInTimezone(settings.timezone || "America/Vancouver");
 
+    // Bound SQL scan to the 48-hour arrival window (check_in between today and today + 2 days)
+    const [y, m, d] = todayStr.split("-").map(Number);
+    const maxDateObj = new Date(Date.UTC(y, m - 1, d + 2));
+    const maxCheckInStr = maxDateObj.toISOString().slice(0, 10);
+
     const { data: bookings, error } = await admin
       .from("bookings")
       .select("id, status, check_in, pre_arrival_email_sent_at")
       .eq("status", "confirmed")
-      .gte("check_in", todayStr);
+      .is("pre_arrival_email_sent_at", null)
+      .gte("check_in", todayStr)
+      .lte("check_in", maxCheckInStr);
 
     if (error) {
       console.error("Pre-arrival cron query error:", error.message);
@@ -59,6 +66,7 @@ async function handlePreArrivalCron(request: NextRequest) {
     let skippedCount = 0;
     const nowIso = new Date().toISOString();
 
+    const eligibleIds: string[] = [];
     for (const row of (bookings ?? []) as Array<Record<string, unknown>>) {
       const eligible = isBookingEligibleForPreArrivalCron({
         status: String(row.status || ""),
@@ -70,26 +78,50 @@ async function handlePreArrivalCron(request: NextRequest) {
       });
       if (!eligible) {
         skippedCount += 1;
-        continue;
+      } else {
+        eligibleIds.push(String(row.id));
       }
+    }
 
-      // Atomically claim pre_arrival_email_sent_at so concurrent cron runs never double-send
-      const { data: claimed } = await admin
-        .from("bookings")
-        .update({ pre_arrival_email_sent_at: nowIso })
-        .eq("id", String(row.id))
-        .is("pre_arrival_email_sent_at", null)
-        .select("id")
-        .maybeSingle();
+    const BATCH_SIZE = 5;
+    for (let i = 0; i < eligibleIds.length; i += BATCH_SIZE) {
+      const batch = eligibleIds.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map(async (bookingId) => {
+          // Atomically claim pre_arrival_email_sent_at so concurrent cron runs never double-send
+          const { data: claimed } = await admin
+            .from("bookings")
+            .update({ pre_arrival_email_sent_at: nowIso })
+            .eq("id", bookingId)
+            .is("pre_arrival_email_sent_at", null)
+            .select("id")
+            .maybeSingle();
 
-      if (!claimed) {
-        skippedCount += 1;
-        continue;
-      }
+          if (!claimed) {
+            return "skipped" as const;
+          }
 
-      const res = await sendPreArrivalEmail(String(row.id));
-      if (res.success) {
-        sentCount += 1;
+          const res = await sendPreArrivalEmail(bookingId);
+          if (res.success) {
+            return "sent" as const;
+          }
+
+          // Release claim on transient email failure so the next cron run can retry
+          await admin
+            .from("bookings")
+            .update({ pre_arrival_email_sent_at: null })
+            .eq("id", bookingId)
+            .eq("pre_arrival_email_sent_at", nowIso);
+          return "failed" as const;
+        })
+      );
+
+      for (const r of results) {
+        if (r.status === "fulfilled" && r.value === "sent") {
+          sentCount += 1;
+        } else {
+          skippedCount += 1;
+        }
       }
     }
 

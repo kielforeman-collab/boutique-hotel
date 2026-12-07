@@ -129,18 +129,17 @@ export async function bulkMarkDeparturesDirty(roomIds: string[]) {
 
     if (error) return { success: false, error: error.message };
 
-    let alertedCount = 0;
-    for (const roomId of roomIds) {
-      try {
-        const res = await notifyCleanerRoomNeedsCleaning({
+    const alertResults = await Promise.allSettled(
+      roomIds.map((roomId) =>
+        notifyCleanerRoomNeedsCleaning({
           roomId,
           reason: "bulk_departure",
-        });
-        if (res.success && !res.skipped) alertedCount += 1;
-      } catch {
-        // Non-blocking
-      }
-    }
+        })
+      )
+    );
+    const alertedCount = alertResults.filter(
+      (r) => r.status === "fulfilled" && r.value.success && !r.value.skipped
+    ).length;
 
     revalidatePath("/admin/housekeeping");
     return {

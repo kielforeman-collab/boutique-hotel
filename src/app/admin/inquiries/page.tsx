@@ -33,15 +33,18 @@ export default async function AdminInquiriesPage() {
     admin
       .from("guest_inquiries")
       .select("*")
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false })
+      .limit(300),
     admin
       .from("suite_reviews")
       .select("*")
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false })
+      .limit(300),
     admin
       .from("availability_waitlist")
       .select("*")
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false })
+      .limit(300),
     admin.from("rooms").select("id, name"),
   ]);
 

@@ -181,16 +181,24 @@ export async function notifyCleanerRoomNeedsCleaning(params: {
 
   let lastStatus: "sent" | "logged" | "failed" = "logged";
   let anySuccess = false;
-  for (const recipientEmail of recipients) {
-    const res = await dispatchTransactionalEmail({
-      template: "cleaner_turnover",
-      recipientEmail,
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
-    });
-    if (res.success) anySuccess = true;
-    lastStatus = res.status;
+  const dispatchResults = await Promise.allSettled(
+    recipients.map((recipientEmail) =>
+      dispatchTransactionalEmail({
+        template: "cleaner_turnover",
+        recipientEmail,
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+      })
+    )
+  );
+  for (const r of dispatchResults) {
+    if (r.status === "fulfilled") {
+      if (r.value.success) anySuccess = true;
+      lastStatus = r.value.status;
+    } else {
+      lastStatus = "failed";
+    }
   }
 
   if (anySuccess) {
@@ -383,16 +391,24 @@ export async function sendDailyHousekeepingDigest(options?: {
 
   let lastStatus: "sent" | "logged" | "failed" = "logged";
   let anySuccess = false;
-  for (const recipientEmail of recipients) {
-    const res = await dispatchTransactionalEmail({
-      template: "housekeeping_digest",
-      recipientEmail,
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
-    });
-    if (res.success) anySuccess = true;
-    lastStatus = res.status;
+  const dispatchResults = await Promise.allSettled(
+    recipients.map((recipientEmail) =>
+      dispatchTransactionalEmail({
+        template: "housekeeping_digest",
+        recipientEmail,
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+      })
+    )
+  );
+  for (const r of dispatchResults) {
+    if (r.status === "fulfilled") {
+      if (r.value.success) anySuccess = true;
+      lastStatus = r.value.status;
+    } else {
+      lastStatus = "failed";
+    }
   }
 
   return {
