@@ -7,15 +7,23 @@
 
 ## Priority Overview
 
-| Phase | Feature | Category | Primary User Value |
-| :--- | :--- | :--- | :--- |
-| **Phase 5** | Digital Pre-Arrival Check-In | Guest Experience | Faster lobby arrival; surfaces preferences & valet plates on `/admin/housekeeping` |
-| **Phase 5B** | Automated Cleaner Turnover Alerts | Operations Automation | Auto-notifies cleaners on checkout, back-to-back turnarounds, and daily morning digest |
-| **Phase 6** | Sold-Out Date Waitlist Alerts | Conversion Recovery | Captures high-intent guests on booked-out dates and auto-notifies on cancellation |
-| **Phase 7** | Digital Gift Cards / Stay Vouchers (`/gift-cards`) | Direct Revenue | High-margin prepaid Square gift certificates with partial-balance redemption |
-| **Phase 8** | Guest CRM & VIP Directory (`/admin/guests`) | Repeat Hospitality | Unified repeat-guest profiles, lifetime spend, VIP tags, and stay preferences |
-| **Phase 9** | Multi-Suite / Adjoining Suite Group Cart | Revenue Expansion | Single-transaction checkout for 2+ suites or `room_connections` adjoining suites |
-| **Phase 10** | Multi-Language Storefront (`EN` / `FR` / `繁體中文`) | International Reach | Canadian bilingual French + Traditional Chinese heritage storefront experience |
+| Phase | Feature | Category | Status | Primary User Value |
+| :--- | :--- | :--- | :--- | :--- |
+| **Phase 5** | Digital Pre-Arrival Check-In | Guest Experience | Done | Faster lobby arrival; surfaces preferences & valet plates on `/admin/housekeeping` |
+| **Phase 5B** | Automated Cleaner Turnover Alerts | Operations Automation | Done | Auto-notifies cleaners on checkout, back-to-back turnarounds, and daily morning digest |
+| **Phase 6** | Sold-Out Date Waitlist Alerts | Conversion Recovery | Done | Captures high-intent guests on booked-out dates and auto-notifies on cancellation |
+| **Phase 7** | Digital Gift Cards / Stay Vouchers (`/gift-cards`) | Direct Revenue | Done | High-margin prepaid Square gift certificates with partial-balance redemption |
+| **Phase 8** | Guest CRM & VIP Directory (`/admin/guests`) | Repeat Hospitality | Done | Unified repeat-guest profiles, lifetime spend, VIP tags, and stay preferences |
+| **Phase 9** | Multi-Suite / Adjoining Suite Group Cart | Revenue Expansion | Done | Single-transaction checkout for 2–4 suites or `room_connections` adjoining suites |
+| **Phase 10** | Multi-Language Storefront (`EN` / `FR` / `繁體中文`) | International Reach | Planned | Canadian bilingual French + Traditional Chinese heritage storefront experience |
+| **Phase 11** | In-App Guest ↔ Concierge Messaging & Scheduled Templates | Guest Communication | Planned | Threaded per-booking inbox with quick replies and automated T-24h / mid-stay / checkout messages |
+| **Phase 12** | Digital Check-In Guidebook & Smart-Lock / Door Codes | Self Check-In | Planned | Time-gated arrival hub (24h before check-in) with door PIN, Wi-Fi tap-to-copy, and house manual |
+| **Phase 13** | Flexible Dates Search (`±1/±3/±7d`) & Monthly Rate Calendar | Search & Discovery | Planned | Captures flexible travelers with lowest-rate date suggestions and full-month availability pricing |
+| **Phase 14** | Multi-Currency Display (`CAD`/`USD`/`EUR`/`GBP`) & Saved Wishlists | Conversion | Planned | Live guest currency estimates (settling in CAD) + shareable saved suite shortlists |
+| **Phase 15** | Granular Review Sub-Ratings, Guest Photos & Host Replies | Social Proof | Planned | Category scores (Cleanliness, Location, Check-in, Value), photo uploads, and public hotel responses |
+| **Phase 16** | Security Deposit Pre-Authorization & Post-Stay Incidentals | Risk & Revenue | Planned | Refundable Square card hold released on clean inspection + clean incidental/minibar charge flow |
+| **Phase 17** | Co-Traveler Split Payment & Shared Group Itinerary | Group Hospitality | Planned | Invite companions on Phase 9 group stays to view itinerary and pay their share on their own card |
+| **Phase 18** | Interactive Neighborhood Map, SMS Alerts & ID / E-Signature | Trust & Mobile UX | Planned | Walk-time Chinatown/Gastown map, Twilio SMS check-in alerts, and optional pre-arrival ID/e-sign |
 
 ---
 
@@ -182,6 +190,114 @@ Deliver native English, Canadian French (`fr-CA`), and Traditional Chinese (`zh-
 - Typed dictionary modules under `src/lib/i18n/` (`en.ts`, `fr.ts`, `zh-Hant.ts`) with a lightweight `getDictionary(locale)` helper usable in both Server and Client Components, and locale-aware `Intl.NumberFormat` / `Intl.DateTimeFormat` formatting.
 - Explicitly scope v1 to public storefront pages (Home, Suites, Suite Detail, Guide, Policies, Contact); keep Admin PMS, Square error responses, and transactional emails in English until localized email templates are added.
 - Optional localized suite content columns (`translations jsonb DEFAULT '{}'`) on `rooms` editable from `/admin/rooms/[id]/edit`.
+
+---
+
+## Phase 11: In-App Guest ↔ Concierge Messaging & Scheduled Templates
+
+### Goals
+Replace one-way emails with a reservation-scoped messaging thread between guests and the concierge desk, paired with saved quick-replies and automated scheduled lifecycle messages (T-24h arrival, mid-stay check-in, morning-of-checkout reminder).
+
+### Schema (`supabase/migrations/YYYYMMDD_guest_messaging.sql`)
+- `public.booking_messages` (`id`, `booking_id`, `sender_role` `'guest' | 'staff' | 'system'`, `sender_name`, `body`, `read_at`, `created_at`) with admin + HMAC-verified guest access.
+- `public.message_templates` (`id`, `slug`, `title`, `trigger_type` `'manual' | 'before_checkin_24h' | 'mid_stay' | 'morning_checkout'`, `body_template`, `is_active`).
+
+### API & UI Touchpoints
+- **API:** `GET/POST /api/bookings/messages` (rate-limited, authorized via HMAC `guestToken`, session owner, or admin) + `GET /api/bookings/scheduled-messages-cron` (`CRON_SECRET`-authenticated).
+- **Guest UI:** Threaded concierge chat panel inside `/manage-booking` with email notification fallback when staff replies.
+- **Admin UI:** Unified **Inbox** tab in `/admin/inquiries` (with unread badge, booking context sidebar, and 1-click quick-reply templates).
+
+---
+
+## Phase 12: Digital Check-In Guidebook & Time-Gated Smart-Lock / Door Codes
+
+### Goals
+Provide an Airbnb-style mobile arrival hub inside `/manage-booking` that reveals sensitive access details only within 24 hours of check-in for confirmed, paid stays.
+
+### Schema (`supabase/migrations/YYYYMMDD_digital_guidebook.sql`)
+- Add columns to `public.rooms`: `wifi_network`, `wifi_password`, `checkin_instructions`, `house_manual_markdown`, `checkout_checklist` (`jsonb`).
+- Add columns to `public.bookings`: `door_access_code`, `door_code_valid_from`, `door_code_valid_until`.
+
+### API & UI Touchpoints
+- **Security Safeguard:** Never expose `door_access_code` or `wifi_password` on public room endpoints; only return them from `/api/bookings/lookup` when `status IN ('confirmed', 'checked_in')` and within T-24h of `check_in` through `check_out`.
+- **Guest UI:** Mobile-first **Arrival Guide** card inside `/manage-booking` with tap-to-copy Wi-Fi & door PIN, parking/building entry steps, and checkout checklist.
+- **Admin UI:** Editable Wi-Fi/guidebook fields in `/admin/rooms/[id]/edit` and per-booking door PIN generator (with optional Seam/August/Yale webhook hook) in `/admin/bookings`.
+
+---
+
+## Phase 13: Flexible Dates Search (`±1 / ±3 / ±7 days`) & Monthly Rate Calendar
+
+### Goals
+Capture travelers whose dates are flexible by surfacing available alternative windows and a month-view lowest nightly rate calendar.
+
+### API & UI Touchpoints
+- **API:** Extend `/api/rooms/search` and `/api/rooms/[id]/availability` with optional `flexDays` (`0 | 1 | 3 | 7`) and a lightweight monthly nightly-rate grid computed via `calculateDynamicStayPricing`.
+- **Guest UI:** Add flexibility pills (`Exact dates`, `±1 day`, `±3 days`, `±7 days`) in `AvailabilitySearchBar` and render per-day rates inside `AvailabilityDatePicker`.
+
+---
+
+## Phase 14: Multi-Currency Display Switcher & Saved Wishlists
+
+### Goals
+Improve conversion for US and international guests with estimated prices in `CAD` / `USD` / `EUR` / `GBP` (settling in `CAD` via Square) and let guests save/share favorite suites.
+
+### Architecture
+- **Currency Switcher:** Lightweight `CurrencyContext` + cached exchange-rate endpoint (`/api/currency/rates` with safe static fallback rates) displaying estimated converted totals alongside a clear *"Charged in CAD"* disclosure at checkout.
+- **Wishlists:** Heart toggle on `RoomCard` and `/rooms/[id]` backed by `localStorage` (plus optional `saved_suites` sync for signed-in guests) and a shareable `/rooms?wishlist=id1,id2` shortlist URL.
+
+---
+
+## Phase 15: Granular Review Sub-Ratings, Guest Photos & Public Host Replies
+
+### Goals
+Bring suite reviews up to Airbnb trust standards with category scores, optional guest stay photos, and official concierge responses.
+
+### Schema (`supabase/migrations/YYYYMMDD_review_enhancements.sql`)
+- Add columns to `public.suite_reviews`: `rating_cleanliness`, `rating_location`, `rating_checkin`, `rating_value` (`smallint 1..5`), `photo_urls` (`jsonb DEFAULT '[]'`), `host_reply` (`text`), `host_replied_at` (`timestamptz`).
+
+### UI Touchpoints
+- **Guest UI:** Category rating bars and hotel reply callout inside `SuiteReviewsSection` on `/rooms/[id]`, plus optional photo upload in the verified-stay review submission form.
+- **Admin UI:** Inline **Reply to Review** editor inside `/admin/inquiries` (Reviews tab).
+
+---
+
+## Phase 16: Security Deposit Pre-Authorization & Post-Stay Incidentals Ledger
+
+### Goals
+Allow the hotel to place a refundable card hold via Square (`autocomplete: false`) at check-in, auto-release it upon clean housekeeping inspection, and cleanly bill post-stay incidentals (minibar, late checkout, damages).
+
+### Schema (`supabase/migrations/YYYYMMDD_security_deposits.sql`)
+- Create `public.booking_incidentals` (`id`, `booking_id`, `description`, `amount_cents`, `status` `'authorized' | 'captured' | 'released' | 'charged'`, `square_payment_id`, `created_by`, `created_at`).
+- Add `security_deposit_cents integer NOT NULL DEFAULT 0` to `public.hotel_settings`.
+
+### API & UI Touchpoints
+- **API:** Admin-gated endpoints to create a Square uncaptured authorization (`autocomplete: false`), release/cancel hold (`payments.cancel`), or capture partial/full incidental amount (`payments.complete`) with itemized folio line items.
+- **Admin UI:** **Security Hold & Incidentals** panel inside `/admin/bookings` and `/folio/[id]`.
+
+---
+
+## Phase 17: Co-Traveler Split Payment & Shared Group Itinerary
+
+### Goals
+Extend **Phase 9 (Multi-Suite Group Cart)** so the primary booker can invite co-travelers to view the shared itinerary and pay their suite's share on their own card.
+
+### Schema (`supabase/migrations/YYYYMMDD_split_payments.sql`)
+- Create `public.group_payment_shares` (`id`, `booking_group_id`, `booking_id`, `guest_name`, `guest_email`, `amount_cents`, `status` `'pending' | 'paid' | 'expired'`, `square_payment_id`, `paid_at`).
+
+### Flow
+- Primary guest selects **"Split Payment with Co-Travelers"** on `/checkout/group`, pays their own share immediately, and the system emails HMAC-signed payment links to each co-traveler (backed by the existing Square balance-link & `booking_payments` ledger pipeline).
+
+---
+
+## Phase 18: Interactive Neighborhood Map, SMS Notifications & ID / E-Signature Verification
+
+### Goals
+Round out mobile travel UX and trust with an interactive Chinatown/Gastown map, SMS arrival alerts, and optional pre-arrival identity & e-signature capture.
+
+### Scope
+- **Interactive Map:** Mapbox/Leaflet map on `/guide` and `/rooms` pinning 142 East Pender Street, SkyTrain stations, dining, and walking times.
+- **SMS Notifications:** Optional Twilio credentials in `/admin/settings` (Vault-encrypted) for T-24h door-code SMS and suite-ready alerts.
+- **ID & E-Signature:** Optional pre-arrival drawn signature canvas (`signature_data_url` or storage path) and admin-only encrypted ID verification upload inside `PreArrivalCheckInPanel` (strict admin-only storage RLS + scheduled auto-purge after checkout).
 
 ---
 
