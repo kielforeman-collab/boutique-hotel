@@ -5,6 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DEFAULT_HOTEL_SETTINGS } from "@/lib/types/payments";
+import {
+  ACTIVE_OCCUPANCY_STATUS_SET,
+  DEFAULT_BOOKING_SOURCES,
+  DIRECT_WEB_SOURCE_ID,
+} from "@/lib/types/pms";
 import { LOCAL_USERS } from "@/lib/localDevMode";
 
 interface LocalDbSchema {
@@ -15,6 +20,11 @@ interface LocalDbSchema {
   booking_payments: Array<Record<string, unknown>>;
   booking_refunds: Array<Record<string, unknown>>;
   square_webhook_events: Array<Record<string, unknown>>;
+  booking_sources: Array<Record<string, unknown>>;
+  room_blocks: Array<Record<string, unknown>>;
+  room_connections: Array<Record<string, unknown>>;
+  channel_connections: Array<Record<string, unknown>>;
+  channel_sync_logs: Array<Record<string, unknown>>;
 }
 
 type TableName = keyof LocalDbSchema;
@@ -96,6 +106,14 @@ function createInitialDb(): LocalDbSchema {
     booking_payments: [],
     booking_refunds: [],
     square_webhook_events: [],
+    booking_sources: DEFAULT_BOOKING_SOURCES.map((s) => ({
+      ...s,
+      created_at: now,
+    })),
+    room_blocks: [],
+    room_connections: [],
+    channel_connections: [],
+    channel_sync_logs: [],
   };
 }
 
@@ -127,6 +145,14 @@ function readDb(): LocalDbSchema {
       booking_payments: parsed.booking_payments ?? [],
       booking_refunds: parsed.booking_refunds ?? [],
       square_webhook_events: parsed.square_webhook_events ?? [],
+      booking_sources:
+        parsed.booking_sources && parsed.booking_sources.length > 0
+          ? parsed.booking_sources
+          : defaults.booking_sources,
+      room_blocks: parsed.room_blocks ?? [],
+      room_connections: parsed.room_connections ?? [],
+      channel_connections: parsed.channel_connections ?? [],
+      channel_sync_logs: parsed.channel_sync_logs ?? [],
     };
   } catch {
     return createInitialDb();
@@ -275,11 +301,24 @@ class LocalQueryBuilder {
     rows: Array<Record<string, unknown>>,
     db: LocalDbSchema
   ): Array<Record<string, unknown>> {
+    if (
+      this.table === "room_blocks" ||
+      this.table === "channel_connections"
+    ) {
+      const includeRooms = /\brooms\s*\(/.test(this.selectSpec);
+      if (!includeRooms) return rows.map((r) => ({ ...r }));
+      return rows.map((row) => ({
+        ...row,
+        rooms: db.rooms.find((r) => r.id === row.room_id) ?? null,
+      }));
+    }
+
     if (this.table !== "bookings") return rows.map((r) => ({ ...r }));
 
     const includeRooms = /\brooms\s*\(/.test(this.selectSpec);
     const includePayments = /\bbooking_payments\s*\(/.test(this.selectSpec);
     const includeRefunds = /\bbooking_refunds\s*\(/.test(this.selectSpec);
+    const includeSources = /\bbooking_sources\s*\(/.test(this.selectSpec);
 
     return rows.map((row) => {
       const copy: Record<string, unknown> = { ...row };
@@ -297,8 +336,74 @@ class LocalQueryBuilder {
           (r) => r.booking_id === row.id
         );
       }
+      if (includeSources) {
+        const sourceId = row.booking_source_id ?? DIRECT_WEB_SOURCE_ID;
+        copy.booking_sources =
+          db.booking_sources.find((s) => s.id === sourceId) ?? null;
+      }
       return copy;
     });
+  }
+
+  private hasBookingOrBlockOverlap(
+    candidate: Record<string, unknown>,
+    db: LocalDbSchema,
+    excludeBookingId?: unknown
+  ): { code: string; message: string } | null {
+    if (!ACTIVE_OCCUPANCY_STATUS_SET.has(String(candidate.status ?? ""))) {
+      return null;
+    }
+
+    const checkIn = String(candidate.check_in ?? "").slice(0, 10);
+    const checkOut = String(candidate.check_out ?? "").slice(0, 10);
+    if (!checkIn || !checkOut || checkOut <= checkIn) {
+      return {
+        code: "23514",
+        message: "bookings_valid_dates check constraint violation",
+      };
+    }
+
+    const bookingOverlap = db.bookings.some((b) => {
+      if (excludeBookingId !== undefined && b.id === excludeBookingId) {
+        return false;
+      }
+      if (b.room_id !== candidate.room_id) return false;
+      if (!ACTIVE_OCCUPANCY_STATUS_SET.has(String(b.status ?? ""))) {
+        return false;
+      }
+      const bIn = String(b.check_in).slice(0, 10);
+      const bOut = String(b.check_out).slice(0, 10);
+      return checkIn < bOut && checkOut > bIn;
+    });
+
+    if (bookingOverlap) {
+      return {
+        code: "23P01",
+        message: "bookings_no_room_overlap exclusion violation",
+      };
+    }
+
+    const blockOverlap = db.room_blocks.some((rb) => {
+      if (rb.room_id !== candidate.room_id) return false;
+      if (
+        candidate.external_channel_id &&
+        rb.channel_connection_id === candidate.external_channel_id
+      ) {
+        return false;
+      }
+      const s = String(rb.start_date).slice(0, 10);
+      const e = String(rb.end_date).slice(0, 10);
+      return s < checkOut && e > checkIn;
+    });
+
+    if (blockOverlap) {
+      return {
+        code: "23P01",
+        message: "room_block_overlap: suite is blocked for selected dates",
+      };
+    }
+
+    return null;
   }
 
   private applyFiltersAndOrder(rows: Array<Record<string, unknown>>) {
@@ -356,40 +461,102 @@ class LocalQueryBuilder {
 
       for (const item of incoming) {
         const now = new Date().toISOString();
+        const skipAutoId =
+          this.table === "square_webhook_events" ||
+          this.table === "room_connections";
         const record: Record<string, unknown> = {
-          id:
-            this.table === "square_webhook_events"
-              ? undefined
-              : item.id ?? crypto.randomUUID(),
+          id: skipAutoId ? undefined : (item.id ?? crypto.randomUUID()),
           created_at: item.created_at ?? now,
           updated_at: item.updated_at ?? now,
           ...item,
         };
         if (record.id === undefined) delete record.id;
 
-        // Enforce Postgres btree_gist overlap constraint on bookings
-        if (
-          this.table === "bookings" &&
-          (record.status === "confirmed" ||
-            record.status === "pending_payment")
-        ) {
-          const checkIn = String(record.check_in).slice(0, 10);
-          const checkOut = String(record.check_out).slice(0, 10);
-          const overlap = list.some((b) => {
-            if (b.room_id !== record.room_id) return false;
-            if (b.status !== "confirmed" && b.status !== "pending_payment")
-              return false;
-            const bIn = String(b.check_in).slice(0, 10);
-            const bOut = String(b.check_out).slice(0, 10);
-            return checkIn < bOut && checkOut > bIn;
-          });
-          if (overlap) {
+        if (this.table === "bookings") {
+          if (!record.booking_source_id) {
+            record.booking_source_id = DIRECT_WEB_SOURCE_ID;
+          }
+          const overlapErr = this.hasBookingOrBlockOverlap(record, db);
+          if (overlapErr) {
+            return { data: null, error: overlapErr };
+          }
+          if (record.external_channel_id && record.external_reservation_id) {
+            const dupExt = list.some(
+              (b) =>
+                b.external_channel_id === record.external_channel_id &&
+                b.external_reservation_id === record.external_reservation_id
+            );
+            if (dupExt) {
+              return {
+                data: null,
+                error: {
+                  code: "23505",
+                  message: "Duplicate external_reservation_id for channel",
+                },
+              };
+            }
+          }
+        }
+
+        if (this.table === "room_blocks") {
+          const s = String(record.start_date ?? "").slice(0, 10);
+          const e = String(record.end_date ?? "").slice(0, 10);
+          if (!s || !e || e <= s) {
             return {
               data: null,
               error: {
-                code: "23P01",
-                message: "bookings_no_room_overlap exclusion violation",
+                code: "23514",
+                message: "room_blocks_valid_dates check constraint violation",
               },
+            };
+          }
+          if (record.channel_connection_id && record.external_uid) {
+            const dupUid = list.some(
+              (rb) =>
+                rb.channel_connection_id === record.channel_connection_id &&
+                rb.external_uid === record.external_uid
+            );
+            if (dupUid) {
+              return {
+                data: null,
+                error: {
+                  code: "23505",
+                  message: "Duplicate channel external_uid block",
+                },
+              };
+            }
+          }
+        }
+
+        if (this.table === "booking_sources" && record.code) {
+          const dupCode = list.some((s) => s.code === record.code);
+          if (dupCode) {
+            return {
+              data: null,
+              error: { code: "23505", message: "Duplicate booking source code" },
+            };
+          }
+        }
+
+        if (this.table === "room_connections") {
+          if (record.room_id === record.connected_room_id) {
+            return {
+              data: null,
+              error: {
+                code: "23514",
+                message: "A suite cannot be connected to itself",
+              },
+            };
+          }
+          const dupConn = list.some(
+            (c) =>
+              c.room_id === record.room_id &&
+              c.connected_room_id === record.connected_room_id
+          );
+          if (dupConn) {
+            return {
+              data: null,
+              error: { code: "23505", message: "Room connection already exists" },
             };
           }
         }
@@ -424,13 +591,14 @@ class LocalQueryBuilder {
       const conflictCol =
         this.upsertOpts.onConflict ||
         (this.table === "square_webhook_events" ? "event_id" : "id");
+      const conflictCols = conflictCol.split(",").map((c) => c.trim());
       const affected: Array<Record<string, unknown>> = [];
 
       for (const item of incoming) {
-        const idx = list.findIndex(
-          (r) =>
-            item[conflictCol] !== undefined &&
-            r[conflictCol] === item[conflictCol]
+        const idx = list.findIndex((r) =>
+          conflictCols.every(
+            (col) => item[col] !== undefined && r[col] === item[col]
+          )
         );
         if (idx >= 0) {
           if (this.upsertOpts.ignoreDuplicates) {
@@ -440,10 +608,15 @@ class LocalQueryBuilder {
           affected.push(list[idx]);
         } else {
           const now = new Date().toISOString();
+          const skipAutoId =
+            this.table === "square_webhook_events" ||
+            this.table === "room_connections";
           const record: Record<string, unknown> = {
+            id: skipAutoId ? undefined : (item.id ?? crypto.randomUUID()),
             created_at: now,
             ...item,
           };
+          if (record.id === undefined) delete record.id;
           list.push(record);
           affected.push(record);
         }
@@ -463,7 +636,18 @@ class LocalQueryBuilder {
           for (const [k, v] of Object.entries(patch)) {
             if (v !== undefined) cleanPatch[k] = v;
           }
-          list[i] = { ...list[i], ...cleanPatch };
+          const nextRow = { ...list[i], ...cleanPatch };
+          if (this.table === "bookings") {
+            const overlapErr = this.hasBookingOrBlockOverlap(
+              nextRow,
+              db,
+              list[i].id
+            );
+            if (overlapErr) {
+              return { data: null, error: overlapErr };
+            }
+          }
+          list[i] = nextRow;
           updated.push(list[i]);
         }
       }

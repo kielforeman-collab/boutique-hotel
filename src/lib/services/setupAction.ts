@@ -48,6 +48,7 @@ export interface SetupDiagnostics {
     bookingRefundsReady: boolean;
     webhookEventsReady: boolean;
     vaultRpcReady: boolean;
+    pmsOperationsReady: boolean;
     allReady: boolean;
   };
   square: {
@@ -97,16 +98,22 @@ function parseSupabaseProjectRef(url: string | undefined): string | null {
 }
 
 async function loadMigrationSql(): Promise<string> {
-  const filePath = path.join(
-    process.cwd(),
-    "supabase",
-    "migrations",
-    "20261206_square_payments.sql"
-  );
+  const migrationsDir = path.join(process.cwd(), "supabase", "migrations");
   try {
-    return await fs.readFile(filePath, "utf8");
+    const entries = await fs.readdir(migrationsDir);
+    const sqlFiles = entries.filter((f) => f.endsWith(".sql")).sort();
+    if (sqlFiles.length === 0) {
+      return "-- No SQL migration files found in supabase/migrations/.";
+    }
+    const parts = await Promise.all(
+      sqlFiles.map(async (file) => {
+        const content = await fs.readFile(path.join(migrationsDir, file), "utf8");
+        return `-- >>> Migration: ${file}\n${content}`;
+      })
+    );
+    return parts.join("\n\n");
   } catch {
-    return "-- Migration file supabase/migrations/20261206_square_payments.sql not found.";
+    return "-- Migration directory supabase/migrations/ not found.";
   }
 }
 
@@ -142,6 +149,7 @@ export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
     bookingRefundsReady: false,
     webhookEventsReady: false,
     vaultRpcReady: false,
+    pmsOperationsReady: false,
     allReady: false,
   };
 
@@ -156,6 +164,9 @@ export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
         refundsRes,
         webhooksRes,
         vaultRes,
+        sourcesRes,
+        blocksRes,
+        channelsRes,
         roomRes,
       ] = await Promise.all([
         admin.from("hotel_settings").select("id").limit(1),
@@ -165,6 +176,9 @@ export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
         admin.rpc("read_hotel_secret", {
           p_name: "luxestay_health_probe_nonexistent",
         }),
+        admin.from("booking_sources").select("id").limit(1),
+        admin.from("room_blocks").select("id").limit(1),
+        admin.from("channel_connections").select("id").limit(1),
         admin.from("rooms").select("id").limit(1).maybeSingle(),
       ]);
 
@@ -173,12 +187,15 @@ export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
       dbStatus.bookingRefundsReady = !refundsRes.error;
       dbStatus.webhookEventsReady = !webhooksRes.error;
       dbStatus.vaultRpcReady = !vaultRes.error;
+      dbStatus.pmsOperationsReady =
+        !sourcesRes.error && !blocksRes.error && !channelsRes.error;
       dbStatus.allReady =
         dbStatus.hotelSettingsReady &&
         dbStatus.bookingPaymentsReady &&
         dbStatus.bookingRefundsReady &&
         dbStatus.webhookEventsReady &&
-        dbStatus.vaultRpcReady;
+        dbStatus.vaultRpcReady &&
+        dbStatus.pmsOperationsReady;
 
       sampleRoomId = roomRes.data?.id ? String(roomRes.data.id) : null;
     } catch {

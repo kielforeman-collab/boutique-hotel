@@ -8,7 +8,13 @@ import {
   calculateInclusiveStayPricing,
   parseAndValidateStayDates,
 } from "@/lib/services/pricing";
-import { expireStaleBookingHolds } from "@/lib/services/bookingLedger";
+import {
+  getSuiteBlockedRanges,
+} from "@/lib/services/availabilityService";
+import {
+  findAvailabilityConflict,
+  formatConflictMessage,
+} from "@/lib/services/availabilityUtils";
 import type { PaymentPlan } from "@/lib/types/payments";
 
 export const runtime = "nodejs";
@@ -26,31 +32,17 @@ export async function GET(
     const rawPlan = searchParams.get("paymentPlan");
     const paymentPlan: PaymentPlan = rawPlan === "full" ? "full" : "deposit";
 
-    await expireStaleBookingHolds();
-
     const admin = createAdminClient();
-    const [{ data: room, error: roomError }, settings] = await Promise.all([
-      admin.from("rooms").select("*").eq("id", roomId).maybeSingle(),
-      getPublicHotelSettings(),
-    ]);
+    const [{ data: room, error: roomError }, settings, blockedRanges] =
+      await Promise.all([
+        admin.from("rooms").select("*").eq("id", roomId).maybeSingle(),
+        getPublicHotelSettings(),
+        getSuiteBlockedRanges({ roomId }),
+      ]);
 
     if (roomError || !room) {
       return NextResponse.json({ error: "Suite not found." }, { status: 404 });
     }
-
-    // Fetch active future bookings/holds for this room
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const { data: activeBookings } = await admin
-      .from("bookings")
-      .select("id, check_in, check_out, status")
-      .eq("room_id", roomId)
-      .in("status", ["confirmed", "pending_payment"])
-      .gte("check_out", todayIso);
-
-    const blockedRanges = (activeBookings ?? []).map((b) => ({
-      checkIn: String(b.check_in).slice(0, 10),
-      checkOut: String(b.check_out).slice(0, 10),
-    }));
 
     const squareConfig = extractActiveSquarePublicConfig(settings);
 
@@ -69,14 +61,14 @@ export async function GET(
         available = false;
         dateError = dateCheck.error;
       } else {
-        // Overlap test for half-open [checkIn, checkOut)
-        const hasOverlap = blockedRanges.some(
-          (range) => checkIn < range.checkOut && checkOut > range.checkIn
+        const conflict = findAvailabilityConflict(
+          checkIn,
+          checkOut,
+          blockedRanges
         );
-        available = !hasOverlap;
-        if (hasOverlap) {
-          dateError =
-            "This suite is already reserved for one or more of your selected dates.";
+        available = conflict === null;
+        if (conflict) {
+          dateError = formatConflictMessage(conflict);
         }
         pricing = calculateInclusiveStayPricing({
           nightlyRateDollars: Number(room.price_per_night),
@@ -97,7 +89,11 @@ export async function GET(
       },
       available,
       dateError,
-      blockedRanges,
+      blockedRanges: blockedRanges.map((r) => ({
+        checkIn: r.checkIn,
+        checkOut: r.checkOut,
+        kind: r.kind,
+      })),
       pricing,
       policy: {
         currency: settings.currency,

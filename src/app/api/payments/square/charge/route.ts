@@ -20,6 +20,7 @@ import {
   expireStaleBookingHolds,
   recomputeBookingRollup,
 } from "@/lib/services/bookingLedger";
+import { checkSuiteAvailability } from "@/lib/services/availabilityService";
 
 export const runtime = "nodejs";
 
@@ -142,6 +143,23 @@ export async function POST(request: NextRequest) {
 
     if (roomError || !room) {
       return NextResponse.json({ error: "Suite not found." }, { status: 404 });
+    }
+
+    const availability = await checkSuiteAvailability({
+      roomId: room.id,
+      checkIn,
+      checkOut,
+      skipExpireHolds: true,
+    });
+    if (!availability.available) {
+      return NextResponse.json(
+        {
+          error:
+            availability.conflictMessage ||
+            "This suite is unavailable for your selected dates.",
+        },
+        { status: 409 }
+      );
     }
 
     const pricing = calculateInclusiveStayPricing({

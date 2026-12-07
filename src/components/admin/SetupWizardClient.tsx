@@ -304,6 +304,10 @@ export default function SetupWizardClient({
               ok: diag.database.webhookEventsReady,
             },
             { label: "Supabase Vault RPCs", ok: diag.database.vaultRpcReady },
+            {
+              label: "PMS & OTA Tables",
+              ok: diag.database.pmsOperationsReady,
+            },
           ].map((item) => (
             <span
               key={item.label}
