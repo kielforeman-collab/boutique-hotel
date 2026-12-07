@@ -243,6 +243,21 @@ export async function transitionBookingStatus(input: unknown) {
       };
     }
 
+    if (nextStatus === "checked_out" && booking.room_id) {
+      try {
+        await admin
+          .from("rooms")
+          .update({
+            housekeeping_status: "dirty",
+            housekeeping_updated_at: nowIso,
+          })
+          .eq("id", String(booking.room_id));
+      } catch {
+        // Ignore if pre-migration DB lacks housekeeping columns
+      }
+      revalidatePath("/admin/housekeeping");
+    }
+
     revalidateCalendarViews(String(booking.room_id));
     return { success: true, booking: updated };
   } catch (err) {

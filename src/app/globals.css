@@ -337,3 +337,26 @@
 [data-admin-shell="true"] .rounded-2xl {
   border-radius: 8px;
 }
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #191c1c !important;
+  }
+
+  header,
+  footer,
+  aside,
+  .print-hidden {
+    display: none !important;
+  }
+
+  [data-folio-sheet="true"] {
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    max-width: 100% !important;
+  }
+}
+

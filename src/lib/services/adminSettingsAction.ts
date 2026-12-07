@@ -117,6 +117,7 @@ export async function saveAdminSquareSecrets(input: unknown) {
       sandbox_webhook_signature_key,
       production_access_token,
       production_webhook_signature_key,
+      resend_api_key,
     } = parsed.data;
 
     let updatedCount = 0;
@@ -167,6 +168,16 @@ export async function saveAdminSquareSecrets(input: unknown) {
       updatedCount++;
     }
 
+    if (resend_api_key) {
+      await upsertVaultSecret(
+        "resend_api_key",
+        resend_api_key,
+        "Resend Transactional Email API Key"
+      );
+      nextHints.resend_api_key_last4 = getLast4Hint(resend_api_key);
+      updatedCount++;
+    }
+
     if (updatedCount > 0) {
       const { error } = await admin.from("hotel_settings").upsert(
         {
@@ -196,6 +207,36 @@ export async function saveAdminSquareSecrets(input: unknown) {
       success: false,
       error:
         err instanceof Error ? err.message : "Failed to save secrets to Vault.",
+    };
+  }
+}
+
+export async function sendAdminTestEmail(recipientEmail: string) {
+  try {
+    await requireAdminUser();
+    const { dispatchTransactionalEmail } = await import(
+      "@/lib/services/emailService"
+    );
+    const trimmed = recipientEmail.trim();
+    if (!trimmed || !trimmed.includes("@")) {
+      return { success: false, error: "Please enter a valid recipient email." };
+    }
+    const res = await dispatchTransactionalEmail({
+      template: "test",
+      recipientEmail: trimmed,
+      subject: "Pender & Silk — Transactional Email Test",
+      html: `<div style="font-family:sans-serif;padding:24px;color:#0D1E34;"><h2>Transactional Email Verified</h2><p>Your Pender &amp; Silk property email pipeline is active and ready to send reservation confirmations, cancellation receipts, and pre-arrival concierge notes.</p></div>`,
+      text: "Transactional Email Verified — Your Pender & Silk property email pipeline is active.",
+    });
+    revalidatePath("/admin/housekeeping");
+    if (!res.success) {
+      return { success: false, error: res.error || "Test email failed." };
+    }
+    return { success: true, status: res.status, provider: res.provider };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to send test email.",
     };
   }
 }

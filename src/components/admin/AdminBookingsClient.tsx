@@ -16,11 +16,14 @@ import {
   RotateCcw,
   Search,
   UserX,
+  FileText,
+  Send,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { adminRefundBooking } from "@/lib/services/bookingAction";
 import { transitionBookingStatus } from "@/lib/services/adminCalendarAction";
+import { triggerBookingEmail } from "@/lib/services/adminHousekeepingAction";
 import { formatCurrency } from "@/lib/utils";
 import type {
   BookingPaymentRecord,
@@ -451,6 +454,41 @@ export default function AdminBookingsClient({
                             Refund
                           </Button>
                         )}
+
+                        <Link
+                          href={`/folio/${b.id}`}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:border-slate-400 px-3 py-1.5 text-xs font-bold text-slate-700 transition-colors"
+                        >
+                          <FileText className="h-3.5 w-3.5" />
+                          Folio
+                        </Link>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            const res = await triggerBookingEmail({
+                              bookingId: b.id,
+                              template: "booking_confirmed",
+                            });
+                            if (!res.success) {
+                              toast.error(
+                                res.error || "Could not dispatch email."
+                              );
+                            } else {
+                              toast.success(
+                                res.status === "sent"
+                                  ? `Confirmation email sent to ${b.guest_email}.`
+                                  : `Confirmation email logged in Outbox for ${b.guest_email}.`
+                              );
+                            }
+                          }}
+                          className="rounded-xl text-xs font-bold border-slate-200 text-slate-700 hover:bg-slate-100"
+                        >
+                          <Send className="h-3.5 w-3.5 mr-1.5" />
+                          Resend Email
+                        </Button>
 
                         <Button
                           type="button"

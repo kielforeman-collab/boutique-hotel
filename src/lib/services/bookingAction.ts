@@ -15,6 +15,7 @@ import { verifyGuestBookingToken } from "@/lib/guestToken";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { calculateRefundEligibility } from "@/lib/services/pricing";
 import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
+import { sendBookingCancellationEmail } from "@/lib/services/emailService";
 
 async function issueSquareRefundsForAmount(params: {
   bookingId: string;
@@ -292,10 +293,15 @@ export async function cancelBooking(bookingId: string, guestToken?: string) {
       .eq("id", lockedBooking.id);
 
     await recomputeBookingRollup(lockedBooking.id);
+    await sendBookingCancellationEmail(lockedBooking.id, {
+      refundedCents,
+      retainedDepositCents: eligibility.retainedDepositCents,
+    });
 
     revalidatePath("/profile");
     revalidatePath("/admin/dashboard");
     revalidatePath("/admin/bookings");
+    revalidatePath("/admin/housekeeping");
 
     return {
       success: true,

@@ -22,6 +22,7 @@ export interface SecretHints {
   sandbox_webhook_signature_key_last4?: string;
   production_access_token_last4?: string;
   production_webhook_signature_key_last4?: string;
+  resend_api_key_last4?: string;
 }
 
 export interface PublicHotelSettings {
@@ -51,6 +52,11 @@ export interface PublicHotelSettings {
   square_production_app_id: string;
   square_production_location_id: string;
   square_production_webhook_url: string;
+  email_provider: "outbox_only" | "resend";
+  email_from_name: string;
+  email_from_address: string;
+  email_send_confirmations: boolean;
+  email_send_cancellations: boolean;
   secret_hints: SecretHints;
 }
 
@@ -182,6 +188,11 @@ export const DEFAULT_HOTEL_SETTINGS: PublicHotelSettings = {
   square_production_app_id: "",
   square_production_location_id: "",
   square_production_webhook_url: "",
+  email_provider: "outbox_only",
+  email_from_name: "Pender & Silk",
+  email_from_address: "concierge@penderandsilk.ca",
+  email_send_confirmations: true,
+  email_send_cancellations: true,
   secret_hints: {},
 };
 
@@ -314,6 +325,11 @@ export const AdminSettingsUpdateSchema = z.object({
   square_production_app_id: z.string().trim().max(255),
   square_production_location_id: z.string().trim().max(255),
   square_production_webhook_url: OptionalHttpsUrlSchema,
+  email_provider: z.enum(["outbox_only", "resend"]).optional().default("outbox_only"),
+  email_from_name: z.string().trim().min(1).max(80).optional().default("Pender & Silk"),
+  email_from_address: z.string().trim().email().max(120).optional().default("concierge@penderandsilk.ca"),
+  email_send_confirmations: z.boolean().optional().default(true),
+  email_send_cancellations: z.boolean().optional().default(true),
 });
 
 export const AdminSecretsUpdateSchema = z.object({
@@ -321,4 +337,5 @@ export const AdminSecretsUpdateSchema = z.object({
   sandbox_webhook_signature_key: z.string().trim().optional(),
   production_access_token: z.string().trim().optional(),
   production_webhook_signature_key: z.string().trim().optional(),
+  resend_api_key: z.string().trim().optional(),
 });

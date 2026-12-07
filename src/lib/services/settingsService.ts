@@ -20,6 +20,7 @@ export const VAULT_SECRET_NAMES = {
   production_access_token: "luxestay_square_production_access_token",
   production_webhook_signature_key:
     "luxestay_square_production_webhook_signature_key",
+  resend_api_key: "luxestay_resend_api_key",
 } as const;
 
 export type VaultSecretKey = keyof typeof VAULT_SECRET_NAMES;
@@ -129,6 +130,25 @@ function normalizeSettingsRow(row: Record<string, unknown> | null): PublicHotelS
     square_production_webhook_url: String(
       row.square_production_webhook_url ?? ""
     ),
+    email_provider:
+      row.email_provider === "resend" ? "resend" : "outbox_only",
+    email_from_name:
+      typeof row.email_from_name === "string" && row.email_from_name.trim()
+        ? row.email_from_name
+        : DEFAULT_HOTEL_SETTINGS.email_from_name,
+    email_from_address:
+      typeof row.email_from_address === "string" &&
+      row.email_from_address.trim()
+        ? row.email_from_address
+        : DEFAULT_HOTEL_SETTINGS.email_from_address,
+    email_send_confirmations:
+      typeof row.email_send_confirmations === "boolean"
+        ? row.email_send_confirmations
+        : DEFAULT_HOTEL_SETTINGS.email_send_confirmations,
+    email_send_cancellations:
+      typeof row.email_send_cancellations === "boolean"
+        ? row.email_send_cancellations
+        : DEFAULT_HOTEL_SETTINGS.email_send_cancellations,
     secret_hints:
       row.secret_hints && typeof row.secret_hints === "object"
         ? (row.secret_hints as SecretHints)

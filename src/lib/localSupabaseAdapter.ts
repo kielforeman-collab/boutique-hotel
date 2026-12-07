@@ -29,6 +29,7 @@ interface LocalDbSchema {
   rate_rules: Array<Record<string, unknown>>;
   promo_codes: Array<Record<string, unknown>>;
   stay_addons: Array<Record<string, unknown>>;
+  email_logs: Array<Record<string, unknown>>;
 }
 
 type TableName = keyof LocalDbSchema;
@@ -475,6 +476,7 @@ function createInitialDb(): LocalDbSchema {
         created_at: now,
       },
     ],
+    email_logs: [],
   };
 }
 
@@ -529,6 +531,7 @@ function readDb(): LocalDbSchema {
       rate_rules: parsed.rate_rules ?? defaults.rate_rules,
       promo_codes: parsed.promo_codes ?? defaults.promo_codes,
       stay_addons: parsed.stay_addons ?? defaults.stay_addons,
+      email_logs: parsed.email_logs ?? [],
     };
   } catch {
     return createInitialDb();

@@ -17,11 +17,14 @@ import {
   Sliders,
   Trash2,
   Webhook,
+  Mail,
+  Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   saveAdminHotelSettings,
   saveAdminSquareSecrets,
+  sendAdminTestEmail,
   testSquareConnection,
 } from "@/lib/services/adminSettingsAction";
 import { splitInclusiveTotalCents } from "@/lib/services/pricing";
@@ -39,7 +42,7 @@ interface AdminSettingsClientProps {
   defaultWebhookOrigin: string;
 }
 
-type TabKey = "square" | "taxes" | "policy" | "methods" | "branding";
+type TabKey = "square" | "taxes" | "policy" | "methods" | "email" | "branding";
 
 interface SquareLocationOption {
   id: string;
@@ -65,6 +68,11 @@ export default function AdminSettingsClient({
   const [sandboxWebhookKey, setSandboxWebhookKey] = useState("");
   const [prodToken, setProdToken] = useState("");
   const [prodWebhookKey, setProdWebhookKey] = useState("");
+  const [resendApiKey, setResendApiKey] = useState("");
+  const [testEmailRecipient, setTestEmailRecipient] = useState(
+    initialSettings.contact_email || ""
+  );
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
 
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingSecrets, setSavingSecrets] = useState(false);
@@ -236,11 +244,56 @@ export default function AdminSettingsClient({
     toast.success("Copied webhook URL to clipboard.");
   };
 
+  const handleSaveResendSecret = async () => {
+    if (!resendApiKey.trim()) {
+      toast.warning("Enter a Resend API key first.");
+      return;
+    }
+    try {
+      setSavingSecrets(true);
+      const res = await saveAdminSquareSecrets({
+        resend_api_key: resendApiKey.trim(),
+      });
+      if (!res.success) {
+        toast.error(res.error || "Failed to save Resend API key.");
+        return;
+      }
+      if (res.secretHints) setSecretHints(res.secretHints);
+      setResendApiKey("");
+      toast.success("Resend API key encrypted and saved in Vault.");
+    } finally {
+      setSavingSecrets(false);
+    }
+  };
+
+  const handleSendTestEmail = async () => {
+    if (!testEmailRecipient.trim()) {
+      toast.warning("Enter a recipient email address first.");
+      return;
+    }
+    try {
+      setSendingTestEmail(true);
+      const res = await sendAdminTestEmail(testEmailRecipient.trim());
+      if (!res.success) {
+        toast.error(res.error || "Test email failed.");
+        return;
+      }
+      toast.success(
+        res.status === "sent"
+          ? `Test email delivered via Resend to ${testEmailRecipient.trim()}.`
+          : `Test email recorded in local Outbox for ${testEmailRecipient.trim()}.`
+      );
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
+
   const tabs: Array<{ key: TabKey; label: string; icon: typeof KeyRound }> = [
     { key: "square", label: "Square Credentials", icon: KeyRound },
     { key: "taxes", label: "Currency, Taxes & Fees", icon: DollarSign },
     { key: "policy", label: "Deposit & Cancellation", icon: Sliders },
     { key: "methods", label: "Payment Methods", icon: CreditCard },
+    { key: "email", label: "Transactional Email", icon: Mail },
     { key: "branding", label: "Branding & Contact", icon: Building2 },
   ];
 
@@ -1100,6 +1153,196 @@ export default function AdminSettingsClient({
             </div>
           </div>
         </section>
+      )}
+
+      {/* TAB: TRANSACTIONAL EMAIL */}
+      {activeTab === "email" && (
+        <div className="space-y-6">
+          <section className="bg-white rounded-3xl border border-slate-200 p-6 md:p-8 space-y-6 shadow-sm">
+            <div>
+              <h2 className="text-lg font-black text-slate-900">
+                Transactional Email Delivery
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Automatically send branded reservation confirmations,
+                cancellation receipts, and pre-arrival concierge notes. Works
+                zero-config in Outbox mode, or connect Resend via Vault.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  Delivery Mode
+                </label>
+                <select
+                  value={settings.email_provider}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      email_provider:
+                        e.target.value === "resend" ? "resend" : "outbox_only",
+                    }))
+                  }
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                  <option value="outbox_only">
+                    Local Audit Outbox Only (No external provider)
+                  </option>
+                  <option value="resend">Resend API (Live Email Delivery)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  Sender Name
+                </label>
+                <input
+                  type="text"
+                  value={settings.email_from_name}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      email_from_name: e.target.value,
+                    }))
+                  }
+                  placeholder="Pender & Silk"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="md:col-span-2 space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  Sender Email Address (Verified domain in Resend)
+                </label>
+                <input
+                  type="email"
+                  value={settings.email_from_address}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      email_from_address: e.target.value,
+                    }))
+                  }
+                  placeholder="concierge@penderandsilk.ca"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              <label className="flex items-center justify-between gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50 cursor-pointer">
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    Booking Confirmation Emails
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Auto-send upon Square payment completion.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.email_send_confirmations}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      email_send_confirmations: e.target.checked,
+                    }))
+                  }
+                  className="h-4 w-4 accent-slate-900"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50 cursor-pointer">
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    Cancellation &amp; Refund Receipts
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Auto-send itemized refund summary upon cancellation.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.email_send_cancellations}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      email_send_cancellations: e.target.checked,
+                    }))
+                  }
+                  className="h-4 w-4 accent-slate-900"
+                />
+              </label>
+            </div>
+          </section>
+
+          <section className="bg-white rounded-3xl border border-slate-200 p-6 md:p-8 space-y-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-black text-slate-900">
+                  Resend API Key (Encrypted in Vault)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Write-only secret storage. Remember to click &ldquo;Save
+                  Settings&rdquo; above after changing delivery mode or sender.
+                </p>
+              </div>
+              {secretHints.resend_api_key_last4 && (
+                <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                  Saved ({secretHints.resend_api_key_last4})
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3">
+              <input
+                type="password"
+                value={resendApiKey}
+                onChange={(e) => setResendApiKey(e.target.value)}
+                placeholder="re_xxxxxxxxxxxxxxxxxxxxxxxx"
+                className="flex-1 px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-mono outline-none focus:ring-2 focus:ring-amber-500"
+              />
+              <Button
+                type="button"
+                disabled={savingSecrets}
+                onClick={handleSaveResendSecret}
+                className="bg-slate-950 hover:bg-amber-600 text-white rounded-xl px-6 py-5 font-bold text-xs uppercase tracking-wider"
+              >
+                {savingSecrets ? (
+                  <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                ) : (
+                  <KeyRound className="h-4 w-4 mr-1.5" />
+                )}
+                Save API Key
+              </Button>
+            </div>
+
+            <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+              <input
+                type="email"
+                value={testEmailRecipient}
+                onChange={(e) => setTestEmailRecipient(e.target.value)}
+                placeholder="recipient@example.com"
+                className="flex-1 px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm outline-none focus:ring-2 focus:ring-amber-500"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={sendingTestEmail}
+                onClick={handleSendTestEmail}
+                className="rounded-xl px-5 py-5 font-bold text-xs uppercase tracking-wider"
+              >
+                {sendingTestEmail ? (
+                  <Loader2 className="h-4 w-4 animate-spin mr-1.5" />
+                ) : (
+                  <Send className="h-4 w-4 mr-1.5" />
+                )}
+                Send Test Email
+              </Button>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

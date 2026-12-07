@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   User,
   XCircle,
+  FileText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cancelBooking } from "@/lib/services/bookingAction";
@@ -573,6 +574,26 @@ function ManageBookingContent() {
                   </div>
                 </div>
               )}
+
+              {/* Printable Tax Invoice / Folio (Always available) */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-6 border-b border-outline-variant">
+                <div>
+                  <p className="font-label text-label-sm uppercase text-secondary">
+                    Official Tax Invoice &amp; Folio
+                  </p>
+                  <p className="font-body text-body-sm text-on-surface-variant">
+                    Print or save a PDF copy showing itemized suite rates,
+                    British Columbia lodging taxes, and payment receipts.
+                  </p>
+                </div>
+                <Link
+                  href={`/folio/${result.booking.id}?token=${encodeURIComponent(result.guestToken)}`}
+                  className="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container-low hover:border-primary px-5 py-2.5 font-body text-label-lg text-primary transition-colors"
+                >
+                  <FileText className="h-4 w-4 text-secondary" />
+                  Print / Save Folio
+                </Link>
+              </div>
 
               {/* Actions: Pay Balance / Cancel Reservation */}
               {result.booking.status === "confirmed" && (

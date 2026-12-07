@@ -16,6 +16,7 @@ import {
   Check,
   User,
   MessageSquare,
+  FileText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { syncBookingPaymentStatus } from "@/lib/services/bookingAction";
@@ -396,10 +397,17 @@ function ConfirmationContent() {
             Manage Reservation <ArrowRight className="h-4 w-4" />
           </Link>
           <Link
-            href="/rooms"
-            className="flex-1 rounded-full border border-outline-variant bg-surface-container-low hover:border-primary text-on-surface py-3 px-6 font-body text-label-lg text-center transition-colors"
+            href={`/folio/${booking.id}${guestToken ? `?token=${encodeURIComponent(guestToken)}` : ""}`}
+            className="flex-1 rounded-full border border-outline-variant bg-surface-container-low hover:border-primary text-primary py-3 px-6 font-body text-label-lg text-center transition-colors flex items-center justify-center gap-2"
           >
-            Explore More Suites
+            <FileText className="h-4 w-4 text-secondary" />
+            Tax Invoice / Folio
+          </Link>
+          <Link
+            href="/rooms"
+            className="rounded-full border border-outline-variant bg-surface-container-lowest hover:border-primary text-on-surface py-3 px-5 font-body text-label-lg text-center transition-colors"
+          >
+            Suites
           </Link>
         </div>
       </div>
