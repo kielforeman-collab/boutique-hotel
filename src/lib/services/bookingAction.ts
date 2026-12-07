@@ -11,6 +11,7 @@ import {
   getActiveSquareContext,
 } from "@/lib/square";
 import { deterministicUuid } from "@/lib/security";
+import { verifyGuestBookingToken } from "@/lib/guestToken";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { calculateRefundEligibility } from "@/lib/services/pricing";
 import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
@@ -19,7 +20,7 @@ async function issueSquareRefundsForAmount(params: {
   bookingId: string;
   targetRefundCents: number;
   reason: string;
-  initiatedBy: string;
+  initiatedBy: string | null;
   isAdminOverride: boolean;
   idempotencyScope: string;
 }) {
@@ -164,40 +165,60 @@ async function issueSquareRefundsForAmount(params: {
 }
 
 /**
- * Cancels an existing reservation with ownership verification, atomic DB status lock
- * (preventing double-refund race conditions), 24-hour policy check, and automated Square refunds.
+ * Cancels an existing reservation with ownership verification (session owner, admin,
+ * or verified guest HMAC token), atomic DB status lock, 24-hour policy check,
+ * and automated Square refunds.
  */
-export async function cancelBooking(bookingId: string) {
+export async function cancelBooking(bookingId: string, guestToken?: string) {
   let lockedBookingId: string | null = null;
   let refundedCents = 0;
 
   try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    let user: { id: string } | null = null;
+    try {
+      const supabase = await createClient();
+      const { data } = await supabase.auth.getUser();
+      if (data?.user) {
+        user = { id: data.user.id };
+      }
+    } catch {
+      user = null;
+    }
 
-    if (!user) {
+    if (!user && !guestToken) {
       return {
         success: false,
-        error: "Please sign in to cancel a reservation.",
+        error: "Please sign in or verify your confirmation code to cancel.",
       };
     }
 
     const admin = createAdminClient();
-    const [{ data: profile }, { data: existingBooking }, settings] =
-      await Promise.all([
-        admin.from("profiles").select("role").eq("id", user.id).maybeSingle(),
-        admin.from("bookings").select("*").eq("id", bookingId).maybeSingle(),
-        getPublicHotelSettings(),
-      ]);
+    const [profileRes, bookingRes, settings] = await Promise.all([
+      user
+        ? admin.from("profiles").select("role").eq("id", user.id).maybeSingle()
+        : Promise.resolve({ data: null }),
+      admin.from("bookings").select("*").eq("id", bookingId).maybeSingle(),
+      getPublicHotelSettings(),
+    ]);
 
+    const existingBooking = bookingRes.data;
     if (!existingBooking) {
       return { success: false, error: "Reservation not found." };
     }
 
-    const isAdmin = profile?.role === "admin";
-    if (existingBooking.user_id !== user.id && !isAdmin) {
+    const isAdmin = profileRes.data?.role === "admin";
+    const isSessionOwner = Boolean(
+      user && existingBooking.user_id && existingBooking.user_id === user.id
+    );
+    const isValidGuest = verifyGuestBookingToken({
+      token: guestToken,
+      bookingId: String(existingBooking.id),
+      guestEmail: existingBooking.guest_email
+        ? String(existingBooking.guest_email)
+        : null,
+    });
+
+    if (!isSessionOwner && !isAdmin && !isValidGuest) {
       return {
         success: false,
         error: "You are not authorized to cancel this reservation.",
@@ -250,7 +271,7 @@ export async function cancelBooking(bookingId: string) {
         reason: eligibility.isFreeWindow
           ? `Guest cancelled within free ${settings.free_cancellation_hours}h window`
           : `Guest cancelled within ${settings.free_cancellation_hours}h (1-night deposit retained)`,
-        initiatedBy: user.id,
+        initiatedBy: user?.id ?? null,
         isAdminOverride: false,
         idempotencyScope: "cancel",
       });
@@ -401,22 +422,33 @@ export async function adminRefundBooking(params: {
 
 /**
  * Fallback reconciliation for /checkout/confirmation if a guest returns from Square Hosted Checkout
- * before the asynchronous webhook arrives.
+ * before the asynchronous webhook arrives. Supports both signed-in sessions and signed guest tokens.
  */
-export async function syncBookingPaymentStatus(bookingId: string) {
+export async function syncBookingPaymentStatus(
+  bookingId: string,
+  guestToken?: string
+) {
   try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    let user: { id: string } | null = null;
+    try {
+      const supabase = await createClient();
+      const { data } = await supabase.auth.getUser();
+      if (data?.user) {
+        user = { id: data.user.id };
+      }
+    } catch {
+      user = null;
+    }
 
-    if (!user) {
-      return { success: false, error: "Authentication required." };
+    if (!user && !guestToken) {
+      return { success: false, error: "Authentication or confirmation link required." };
     }
 
     const admin = createAdminClient();
-    const [{ data: profile }, { data: booking }] = await Promise.all([
-      admin.from("profiles").select("role").eq("id", user.id).maybeSingle(),
+    const [profileRes, bookingRes] = await Promise.all([
+      user
+        ? admin.from("profiles").select("role").eq("id", user.id).maybeSingle()
+        : Promise.resolve({ data: null }),
       admin
         .from("bookings")
         .select("*, rooms(name, category, image_url)")
@@ -424,11 +456,22 @@ export async function syncBookingPaymentStatus(bookingId: string) {
         .maybeSingle(),
     ]);
 
+    const booking = bookingRes.data;
     if (!booking) {
       return { success: false, error: "Reservation not found." };
     }
 
-    if (booking.user_id !== user.id && profile?.role !== "admin") {
+    const isAdmin = profileRes.data?.role === "admin";
+    const isSessionOwner = Boolean(
+      user && booking.user_id && booking.user_id === user.id
+    );
+    const isValidGuest = verifyGuestBookingToken({
+      token: guestToken,
+      bookingId: String(booking.id),
+      guestEmail: booking.guest_email ? String(booking.guest_email) : null,
+    });
+
+    if (!isSessionOwner && !isAdmin && !isValidGuest) {
       return { success: false, error: "Unauthorized." };
     }
 
@@ -492,9 +535,16 @@ export async function syncBookingPaymentStatus(bookingId: string) {
         .order("created_at", { ascending: false }),
     ]);
 
+    const sanitizedBooking = freshBooking
+      ? {
+          ...freshBooking,
+          internal_notes: isAdmin ? freshBooking.internal_notes : undefined,
+        }
+      : null;
+
     return {
       success: true,
-      booking: freshBooking,
+      booking: sanitizedBooking,
       payments: payments ?? [],
     };
   } catch (err) {

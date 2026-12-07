@@ -12,6 +12,7 @@ import {
   getActiveSquareContext,
 } from "@/lib/square";
 import { checkRateLimit } from "@/lib/security";
+import { signGuestBookingToken } from "@/lib/guestToken";
 import {
   calculateInclusiveStayPricing,
   parseAndValidateStayDates,
@@ -22,6 +23,12 @@ import {
 } from "@/lib/services/bookingLedger";
 import { checkSuiteAvailability } from "@/lib/services/availabilityService";
 import { validateSuiteStayEligibility } from "@/lib/services/roomUtils";
+import {
+  generateConfirmationCode,
+  GuestDetailsSchema,
+  normalizeGuestEmail,
+  validateSuiteOccupancy,
+} from "@/lib/services/guestBookingUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
 
 export const runtime = "nodejs";
@@ -32,10 +39,17 @@ const ChargeRequestSchema = z.object({
   checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   paymentPlan: z.enum(["deposit", "full"]).default("deposit"),
   bookingSourceCode: z.string().trim().max(40).optional(),
+  guestDetails: GuestDetailsSchema.optional(),
   sourceId: z.string().min(1),
   verificationToken: z.string().optional(),
   idempotencyKey: z.string().uuid(),
 });
+
+function getClientIp(request: NextRequest): string {
+  const fwd = request.headers.get("x-forwarded-for");
+  if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
+}
 
 export async function POST(request: NextRequest) {
   let createdBookingId: string | null = null;
@@ -57,26 +71,71 @@ export async function POST(request: NextRequest) {
       checkOut,
       paymentPlan,
       bookingSourceCode,
+      guestDetails,
       sourceId,
       verificationToken,
       idempotencyKey,
     } = parsed.data;
 
-    // 1. Authenticate guest server-side
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    // 1. Resolve optional authenticated user; allow frictionless Guest Checkout when guestDetails are provided
+    let user: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null =
+      null;
+    try {
+      const supabase = await createClient();
+      const { data } = await supabase.auth.getUser();
+      if (data?.user) {
+        user = {
+          id: data.user.id,
+          email: data.user.email ?? undefined,
+          user_metadata: data.user.user_metadata as Record<string, unknown> | undefined,
+        };
+      }
+    } catch {
+      user = null;
+    }
 
-    if (!user) {
+    const resolvedEmail = normalizeGuestEmail(
+      guestDetails?.guestEmail || user?.email || ""
+    );
+    const resolvedName = (
+      guestDetails?.guestName ||
+      (typeof user?.user_metadata?.full_name === "string"
+        ? user.user_metadata.full_name
+        : "") ||
+      (typeof user?.user_metadata?.name === "string"
+        ? user.user_metadata.name
+        : "") ||
+      (resolvedEmail ? resolvedEmail.split("@")[0] : "")
+    ).trim();
+    const resolvedPhone = (guestDetails?.guestPhone || "").trim();
+    const adults = guestDetails?.adults ?? 2;
+    const children = guestDetails?.children ?? 0;
+    const estimatedArrivalTime = (guestDetails?.estimatedArrivalTime || "").trim();
+    const specialRequests = (guestDetails?.specialRequests || "").trim();
+
+    if (!user && !guestDetails) {
       return NextResponse.json(
-        { error: "Please sign in to complete your reservation." },
-        { status: 401 }
+        {
+          error:
+            "Please enter your name, email address, and phone number to complete your reservation.",
+        },
+        { status: 400 }
       );
     }
 
+    if (!resolvedEmail) {
+      return NextResponse.json(
+        { error: "A valid email address is required for your confirmation receipt." },
+        { status: 400 }
+      );
+    }
+
+    const clientIp = getClientIp(request);
+    const rateKey = user
+      ? `sq-charge:user:${user.id}`
+      : `sq-charge:guest:${clientIp}:${resolvedEmail}`;
     const rl = checkRateLimit({
-      key: `sq-charge:${user.id}`,
+      key: rateKey,
       maxRequests: 8,
       windowMs: 60_000,
     });
@@ -113,21 +172,36 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
 
     if (existingPayment && existingPayment.status === "completed") {
+      const { data: existingBooking } = await admin
+        .from("bookings")
+        .select("id, confirmation_code, guest_email")
+        .eq("id", existingPayment.booking_id)
+        .maybeSingle();
+
+      const emailForToken = existingBooking?.guest_email || resolvedEmail;
       return NextResponse.json({
         success: true,
         bookingId: existingPayment.booking_id,
+        confirmationCode: existingBooking?.confirmation_code || null,
+        guestToken: signGuestBookingToken({
+          bookingId: String(existingPayment.booking_id),
+          guestEmail: emailForToken,
+        }),
         receiptUrl: existingPayment.receipt_url,
       });
     }
 
-    // 3. Expire stale holds, cap active pending holds per user, & fetch room rate from DB
+    // 3. Expire stale holds, cap active pending holds, & fetch room rate from DB
     await expireStaleBookingHolds();
 
-    const { count: activeHoldCount } = await admin
+    const holdQuery = admin
       .from("bookings")
       .select("id", { count: "exact", head: true })
-      .eq("user_id", user.id)
       .eq("status", "pending_payment");
+
+    const { count: activeHoldCount } = user
+      ? await holdQuery.eq("user_id", user.id)
+      : await holdQuery.eq("guest_email", resolvedEmail);
 
     if ((activeHoldCount ?? 0) >= 2) {
       return NextResponse.json(
@@ -157,6 +231,17 @@ export async function POST(request: NextRequest) {
     });
     if (!stayCheck.ok) {
       return NextResponse.json({ error: stayCheck.error }, { status: 400 });
+    }
+
+    const occupancyCheck = validateSuiteOccupancy({
+      adults,
+      children,
+      maxAdults: Number(room.max_adults ?? room.capacity ?? 2),
+      maxChildren: Number(room.max_children ?? 0),
+      capacity: Number(room.capacity ?? 2),
+    });
+    if (!occupancyCheck.ok) {
+      return NextResponse.json({ error: occupancyCheck.error }, { status: 400 });
     }
 
     const availability = await checkSuiteAvailability({
@@ -197,12 +282,22 @@ export async function POST(request: NextRequest) {
       if (srcRow?.id) resolvedSourceId = String(srcRow.id);
     }
 
+    const confirmationCode = generateConfirmationCode();
+
     // 4. Insert booking hold (Postgres btree_gist constraint prevents double-booking)
     const { data: booking, error: bookingError } = await admin
       .from("bookings")
       .insert({
         room_id: room.id,
-        user_id: user.id,
+        user_id: user?.id ?? null,
+        confirmation_code: confirmationCode,
+        guest_name: resolvedName,
+        guest_email: resolvedEmail,
+        guest_phone: resolvedPhone,
+        guest_count_adults: adults,
+        guest_count_children: children,
+        estimated_arrival_time: estimatedArrivalTime,
+        special_requests: specialRequests,
         check_in: checkIn,
         check_out: checkOut,
         total_price: Number((pricing.totalCents / 100).toFixed(2)),
@@ -261,7 +356,9 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (paymentRowError || !paymentRow) {
-      throw new Error(paymentRowError?.message || "Could not initialize payment ledger.");
+      throw new Error(
+        paymentRowError?.message || "Could not initialize payment ledger."
+      );
     }
 
     createdPaymentRowId = paymentRow.id;
@@ -277,8 +374,8 @@ export async function POST(request: NextRequest) {
       lineItems: pricing.chargeNowLineItems,
       note:
         paymentKind === "deposit"
-          ? `1-Night Deposit (${checkIn} to ${checkOut})`
-          : `Full Stay Payment (${checkIn} to ${checkOut})`,
+          ? `1-Night Deposit (${confirmationCode} · ${checkIn} to ${checkOut})`
+          : `Full Stay Payment (${confirmationCode} · ${checkIn} to ${checkOut})`,
     });
 
     const orderRes = await squareClient.orders.create({
@@ -307,9 +404,9 @@ export async function POST(request: NextRequest) {
         amount: BigInt(pricing.chargeNowCents),
         currency: pricing.currency.toUpperCase() as Square.Currency,
       },
-      buyerEmailAddress: user.email ?? undefined,
+      buyerEmailAddress: resolvedEmail,
       verificationToken: verificationToken || undefined,
-      note: `${room.name} (${checkIn} to ${checkOut}) — ${
+      note: `${confirmationCode} — ${room.name} (${checkIn} to ${checkOut}) — ${
         paymentKind === "deposit" ? "1-Night Deposit" : "Full Stay"
       }`,
       autocomplete: true,
@@ -342,6 +439,10 @@ export async function POST(request: NextRequest) {
       .eq("id", paymentRow.id);
 
     const updatedBooking = await recomputeBookingRollup(booking.id);
+    const guestToken = signGuestBookingToken({
+      bookingId: booking.id,
+      guestEmail: resolvedEmail,
+    });
 
     revalidatePath("/profile");
     revalidatePath("/admin/dashboard");
@@ -350,8 +451,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       bookingId: booking.id,
+      confirmationCode,
+      guestToken,
       status: updatedBooking?.status ?? "confirmed",
-      paymentStatus: updatedBooking?.payment_status ?? (paymentKind === "full" ? "paid" : "deposit_paid"),
+      paymentStatus:
+        updatedBooking?.payment_status ??
+        (paymentKind === "full" ? "paid" : "deposit_paid"),
       amountPaidCents: paidCents,
       remainingBalanceCents: Math.max(0, pricing.totalCents - paidCents),
       currency: pricing.currency,

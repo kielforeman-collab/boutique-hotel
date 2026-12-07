@@ -9,12 +9,14 @@ import {
   getActiveSquareContext,
 } from "@/lib/square";
 import { checkRateLimit, getTrustedOrigin } from "@/lib/security";
+import { verifyGuestBookingToken } from "@/lib/guestToken";
 import { splitInclusiveTotalCents } from "@/lib/services/pricing";
 
 export const runtime = "nodejs";
 
 const BalanceLinkSchema = z.object({
   bookingId: z.string().min(1),
+  guestToken: z.string().min(1).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -28,22 +30,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { bookingId } = parsed.data;
+    const { bookingId, guestToken } = parsed.data;
 
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    let user: { id: string; email?: string | null } | null = null;
+    try {
+      const supabase = await createClient();
+      const { data } = await supabase.auth.getUser();
+      if (data?.user) {
+        user = { id: data.user.id, email: data.user.email ?? null };
+      }
+    } catch {
+      user = null;
+    }
 
-    if (!user) {
+    if (!user && !guestToken) {
       return NextResponse.json(
-        { error: "Authentication required." },
+        { error: "Authentication or a verified guest booking link is required." },
         { status: 401 }
       );
     }
 
     const rl = checkRateLimit({
-      key: `sq-balance-link:${user.id}`,
+      key: user ? `sq-balance-link:${user.id}` : `sq-balance-link:guest:${bookingId}`,
       maxRequests: 10,
       windowMs: 60_000,
     });
@@ -55,8 +63,10 @@ export async function POST(request: NextRequest) {
     }
 
     const admin = createAdminClient();
-    const [{ data: profile }, { data: booking }] = await Promise.all([
-      admin.from("profiles").select("role").eq("id", user.id).maybeSingle(),
+    const [profileRes, bookingRes] = await Promise.all([
+      user
+        ? admin.from("profiles").select("role").eq("id", user.id).maybeSingle()
+        : Promise.resolve({ data: null }),
       admin
         .from("bookings")
         .select("*, rooms(name)")
@@ -64,7 +74,8 @@ export async function POST(request: NextRequest) {
         .maybeSingle(),
     ]);
 
-    const isAdmin = profile?.role === "admin";
+    const booking = bookingRes.data;
+    const isAdmin = profileRes.data?.role === "admin";
     if (!booking) {
       return NextResponse.json(
         { error: "Reservation not found." },
@@ -72,7 +83,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (booking.user_id !== user.id && !isAdmin) {
+    const isSessionOwner = Boolean(user && booking.user_id && booking.user_id === user.id);
+    const isValidGuest = verifyGuestBookingToken({
+      token: guestToken,
+      bookingId: String(booking.id),
+      guestEmail: booking.guest_email ? String(booking.guest_email) : null,
+    });
+
+    if (!isSessionOwner && !isAdmin && !isValidGuest) {
       return NextResponse.json(
         { error: "You do not have permission to pay this reservation." },
         { status: 403 }
@@ -132,7 +150,7 @@ export async function POST(request: NextRequest) {
     const idempotencyKey = crypto.randomUUID();
     const currency = booking.currency || config.settings.currency || "CAD";
     const roomName =
-      (booking.rooms as { name?: string } | null)?.name || "Luxury Suite";
+      (booking.rooms as { name?: string } | null)?.name || "Heritage Suite";
 
     const balanceSplit = splitInclusiveTotalCents(
       remainingBalanceCents,
@@ -158,6 +176,9 @@ export async function POST(request: NextRequest) {
       throw new Error(rowError?.message || "Could not record balance payment link.");
     }
 
+    const refLabel =
+      booking.confirmation_code || booking.id.slice(0, 8).toUpperCase();
+
     const orderInput = buildSquareOrderInput({
       locationId: config.locationId,
       referenceId: booking.id,
@@ -166,11 +187,17 @@ export async function POST(request: NextRequest) {
       checkIn: String(booking.check_in).slice(0, 10),
       checkOut: String(booking.check_out).slice(0, 10),
       lineItems: balanceSplit.lineItems,
-      note: `Remaining Balance — REF ${booking.id.slice(0, 8).toUpperCase()}`,
+      note: `Remaining Balance — ${refLabel}`,
     });
 
     const origin = getTrustedOrigin(request, config.webhookUrl);
-    const redirectUrl = `${origin}/checkout/confirmation?bookingId=${booking.id}&kind=balance`;
+    const tokenQs = guestToken ? `&token=${encodeURIComponent(guestToken)}` : "";
+    const redirectUrl = `${origin}/checkout/confirmation?bookingId=${booking.id}&kind=balance${tokenQs}`;
+
+    const buyerEmail =
+      (booking.guest_email ? String(booking.guest_email) : "") ||
+      user?.email ||
+      undefined;
 
     const linkRes = await squareClient.checkout.paymentLinks.create({
       idempotencyKey,
@@ -185,7 +212,7 @@ export async function POST(request: NextRequest) {
         },
       },
       prePopulatedData: {
-        buyerEmail: user.email ?? undefined,
+        buyerEmail,
       },
     });
 

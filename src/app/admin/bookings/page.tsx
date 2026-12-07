@@ -69,12 +69,20 @@ export default async function AdminBookingsPage() {
         guestEmail;
       return {
         id: String(b.id),
+        confirmation_code: b.confirmation_code
+          ? String(b.confirmation_code)
+          : undefined,
         user_id: userId,
         guest_name: guestName,
         guest_email: guestEmail,
+        guest_phone: b.guest_phone ? String(b.guest_phone) : "",
+        estimated_arrival_time: b.estimated_arrival_time
+          ? String(b.estimated_arrival_time)
+          : "",
+        special_requests: b.special_requests ? String(b.special_requests) : "",
         source_name: source?.name || "Direct Website",
         source_color: source?.color_hex || "#d97706",
-        room_name: room?.name || "Luxury Suite",
+        room_name: room?.name || "Heritage Suite",
         check_in: String(b.check_in),
         check_out: String(b.check_out),
         nights: Number(b.nights || 1),

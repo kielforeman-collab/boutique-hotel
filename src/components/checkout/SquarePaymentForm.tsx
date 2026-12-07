@@ -16,6 +16,7 @@ import type {
   PaymentPlan,
   SquareEnvironmentMode,
 } from "@/lib/types/payments";
+import type { GuestDetailsInput } from "@/lib/services/guestBookingUtils";
 
 declare global {
   interface Window {
@@ -35,11 +36,17 @@ interface SquarePaymentFormProps {
   checkOut: string;
   paymentPlan: PaymentPlan;
   bookingSourceCode?: string;
+  guestDetails?: GuestDetailsInput;
   buyerEmail?: string;
   enableApplePay: boolean;
   enableGooglePay: boolean;
   disabled?: boolean;
-  onSuccess: (result: { bookingId: string; receiptUrl: string | null }) => void;
+  onSuccess: (result: {
+    bookingId: string;
+    confirmationCode?: string | null;
+    guestToken?: string | null;
+    receiptUrl: string | null;
+  }) => void;
   onError: (message: string) => void;
 }
 
@@ -55,6 +62,7 @@ export default function SquarePaymentForm({
   checkOut,
   paymentPlan,
   bookingSourceCode,
+  guestDetails,
   buyerEmail,
   enableApplePay,
   enableGooglePay,
@@ -282,6 +290,7 @@ export default function SquarePaymentForm({
         checkOut,
         paymentPlan,
         bookingSourceCode,
+        guestDetails,
         sourceId,
         verificationToken,
         idempotencyKey: idempotencyKeyRef.current,
@@ -297,6 +306,8 @@ export default function SquarePaymentForm({
 
     onSuccess({
       bookingId: data.bookingId,
+      confirmationCode: data.confirmationCode ?? null,
+      guestToken: data.guestToken ?? null,
       receiptUrl: data.receiptUrl ?? null,
     });
   };

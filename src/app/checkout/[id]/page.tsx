@@ -16,12 +16,19 @@ import {
   Lock,
   Sparkles,
   LogIn,
+  User,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import SquarePaymentForm from "@/components/checkout/SquarePaymentForm";
 import AvailabilityDatePicker from "@/components/rooms/AvailabilityDatePicker";
 import { formatShortDisplayDate } from "@/lib/services/searchUtils";
+import {
+  ARRIVAL_TIME_OPTIONS,
+  GuestDetailsSchema,
+  validateSuiteOccupancy,
+  type GuestDetailsInput,
+} from "@/lib/services/guestBookingUtils";
 import { formatCurrency } from "@/lib/utils";
 import type {
   ActiveSquarePublicConfig,
@@ -37,6 +44,9 @@ interface RoomSnapshot {
   category?: string;
   min_nights?: number;
   max_nights?: number;
+  max_adults?: number;
+  max_children?: number;
+  capacity?: number;
 }
 
 interface AvailabilityResponse {
@@ -82,25 +92,42 @@ function CheckoutPageContent() {
     "embedded"
   );
 
+  // Guest Details & Special Requests (enables frictionless Guest Checkout without OAuth)
+  const [guestName, setGuestName] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const [adults, setAdults] = useState(
+    Math.max(1, Number(searchParams.get("adults") || 2) || 2)
+  );
+  const [children, setChildren] = useState(
+    Math.max(0, Number(searchParams.get("children") || 0) || 0)
+  );
+  const [estimatedArrivalTime, setEstimatedArrivalTime] = useState<string>(
+    ARRIVAL_TIME_OPTIONS[0]
+  );
+  const [specialRequests, setSpecialRequests] = useState("");
+
   const [data, setData] = useState<AvailabilityResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [redirectingHosted, setRedirectingHosted] = useState(false);
   const [user, setUser] = useState<{ id: string; email?: string } | null>(null);
-  const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/session", { cache: "no-store" })
       .then((res) => res.json())
       .then((json) => {
-        setUser(
-          json?.user
-            ? { id: json.user.id, email: json.user.email ?? undefined }
-            : null
-        );
+        if (json?.user) {
+          const email = json.user.email ?? undefined;
+          setUser({ id: json.user.id, email });
+          if (email) {
+            setGuestEmail((prev) => prev || email);
+          }
+        } else {
+          setUser(null);
+        }
       })
-      .catch(() => setUser(null))
-      .finally(() => setAuthChecked(true));
+      .catch(() => setUser(null));
   }, []);
 
   useEffect(() => {
@@ -152,10 +179,48 @@ function CheckoutPageContent() {
     };
   }, [roomId, checkIn, checkOut, paymentPlan]);
 
+  const guestDetailsPayload = useMemo<GuestDetailsInput>(
+    () => ({
+      guestName: guestName.trim(),
+      guestEmail: guestEmail.trim(),
+      guestPhone: guestPhone.trim(),
+      adults,
+      children,
+      estimatedArrivalTime,
+      specialRequests: specialRequests.trim(),
+    }),
+    [
+      guestName,
+      guestEmail,
+      guestPhone,
+      adults,
+      children,
+      estimatedArrivalTime,
+      specialRequests,
+    ]
+  );
+
+  const guestValidation = useMemo(
+    () => GuestDetailsSchema.safeParse(guestDetailsPayload),
+    [guestDetailsPayload]
+  );
+
+  const occupancyCheck = useMemo(() => {
+    if (!data?.room) return { ok: true as const };
+    return validateSuiteOccupancy({
+      adults,
+      children,
+      maxAdults: data.room.max_adults ?? data.room.capacity ?? 2,
+      maxChildren: data.room.max_children ?? 0,
+      capacity: data.room.capacity ?? 2,
+    });
+  }, [data, adults, children]);
+
   const datesSelected = Boolean(checkIn && checkOut);
   const canPay =
-    Boolean(user) &&
     datesSelected &&
+    guestValidation.success &&
+    occupancyCheck.ok &&
     Boolean(data?.available) &&
     !data?.dateError &&
     Boolean(data?.square.isConfigured) &&
@@ -171,8 +236,23 @@ function CheckoutPageContent() {
   }, [roomId, checkIn, checkOut]);
 
   const handleHostedCheckout = async () => {
-    if (!canPay || !data) {
+    if (!datesSelected) {
       toast.warning("Please select available check-in and check-out dates first.");
+      return;
+    }
+    if (!guestValidation.success) {
+      toast.warning(
+        guestValidation.error.issues[0]?.message ||
+          "Please complete your guest contact details first."
+      );
+      return;
+    }
+    if (!occupancyCheck.ok) {
+      toast.warning(occupancyCheck.error);
+      return;
+    }
+    if (!canPay || !data) {
+      toast.warning("Please check your dates and guest details first.");
       return;
     }
 
@@ -187,6 +267,7 @@ function CheckoutPageContent() {
           checkOut,
           paymentPlan: data.pricing.paymentPlan,
           bookingSourceCode,
+          guestDetails: guestValidation.data,
         }),
       });
 
@@ -313,20 +394,192 @@ function CheckoutPageContent() {
               )}
             </section>
 
-            {/* 2. Deposit vs Full Stay Choice (shown for multi-night stays) */}
+            {/* 2. Guest Details & Special Requests (No Account Required) */}
+            <section className="bg-surface-container-lowest rounded-md p-6 md:p-8 border border-outline-variant space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="bg-secondary-container p-2 rounded-sm text-secondary">
+                    <User size={18} />
+                  </div>
+                  <div>
+                    <h2 className="font-headline text-headline-md text-on-surface">
+                      Guest Details &amp; Requests
+                    </h2>
+                    <p className="font-label text-[10px] uppercase text-on-surface-variant">
+                      No account required — confirmation code issued immediately
+                    </p>
+                  </div>
+                </div>
+
+                {!user && (
+                  <Link
+                    href={loginReturnHref}
+                    className="inline-flex items-center gap-1.5 font-label text-label-sm uppercase text-primary hover:text-secondary transition-colors"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    Returning guest? Sign in
+                  </Link>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="guest-name"
+                    className="font-label text-[10px] uppercase text-on-surface-variant block"
+                  >
+                    Primary Guest Full Name *
+                  </label>
+                  <input
+                    id="guest-name"
+                    type="text"
+                    required
+                    placeholder="e.g. Claire Tremblay"
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                    className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3.5 py-2.5 font-body text-body-md text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="guest-email"
+                    className="font-label text-[10px] uppercase text-on-surface-variant block"
+                  >
+                    Email Address (for receipt &amp; lookup) *
+                  </label>
+                  <input
+                    id="guest-email"
+                    type="email"
+                    required
+                    placeholder="you@example.ca"
+                    value={guestEmail}
+                    onChange={(e) => setGuestEmail(e.target.value)}
+                    className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3.5 py-2.5 font-body text-body-md text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="guest-phone"
+                    className="font-label text-[10px] uppercase text-on-surface-variant block"
+                  >
+                    Mobile Phone *
+                  </label>
+                  <input
+                    id="guest-phone"
+                    type="tel"
+                    required
+                    placeholder="+1 604 555 0199"
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                    className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3.5 py-2.5 font-body text-body-md text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="arrival-time"
+                    className="font-label text-[10px] uppercase text-on-surface-variant block"
+                  >
+                    Estimated Arrival Time
+                  </label>
+                  <select
+                    id="arrival-time"
+                    value={estimatedArrivalTime}
+                    onChange={(e) => setEstimatedArrivalTime(e.target.value)}
+                    className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3.5 py-2.5 font-body text-body-md text-on-surface focus:outline-none focus:border-primary"
+                  >
+                    {ARRIVAL_TIME_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="guest-adults"
+                    className="font-label text-[10px] uppercase text-on-surface-variant block"
+                  >
+                    Adults (Max {room.max_adults ?? room.capacity ?? 2})
+                  </label>
+                  <input
+                    id="guest-adults"
+                    type="number"
+                    min={1}
+                    max={room.max_adults ?? room.capacity ?? 2}
+                    value={adults}
+                    onChange={(e) =>
+                      setAdults(Math.max(1, Number(e.target.value) || 1))
+                    }
+                    className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3.5 py-2.5 font-body text-body-md text-on-surface focus:outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="guest-children"
+                    className="font-label text-[10px] uppercase text-on-surface-variant block"
+                  >
+                    Children (Max {room.max_children ?? 0})
+                  </label>
+                  <input
+                    id="guest-children"
+                    type="number"
+                    min={0}
+                    max={room.max_children ?? 0}
+                    disabled={(room.max_children ?? 0) === 0}
+                    value={children}
+                    onChange={(e) =>
+                      setChildren(Math.max(0, Number(e.target.value) || 0))
+                    }
+                    className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3.5 py-2.5 font-body text-body-md text-on-surface focus:outline-none focus:border-primary disabled:opacity-50"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="special-requests"
+                  className="font-label text-[10px] uppercase text-on-surface-variant block"
+                >
+                  Special Requests (Optional)
+                </label>
+                <textarea
+                  id="special-requests"
+                  rows={3}
+                  maxLength={600}
+                  placeholder="Pillow preferences, dietary notes, anniversary setup, accessibility needs, or YVR transfer inquiry..."
+                  value={specialRequests}
+                  onChange={(e) => setSpecialRequests(e.target.value)}
+                  className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3.5 py-2.5 font-body text-body-md text-on-surface focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              {!occupancyCheck.ok && (
+                <div className="flex items-center gap-2.5 rounded-sm bg-error-container border border-error/30 p-3 text-xs text-on-error-container">
+                  <AlertTriangle className="h-4 w-4 text-error shrink-0" />
+                  <span>{occupancyCheck.error}</span>
+                </div>
+              )}
+            </section>
+
+            {/* 3. Deposit vs Full Stay Choice (shown for multi-night stays) */}
             {isMultiNight &&
               policy.requireOneNightDeposit &&
               policy.allowFullPaymentAtCheckout && (
-                <section className="bg-white rounded-3xl p-8 shadow-sm border border-slate-100">
+                <section className="bg-surface-container-lowest rounded-md p-6 md:p-8 border border-outline-variant">
                   <div className="flex items-center gap-3 mb-6">
-                    <div className="bg-emerald-100 p-2 rounded-xl text-emerald-700">
-                      <Sparkles size={20} />
+                    <div className="bg-secondary-container p-2 rounded-sm text-secondary">
+                      <Sparkles size={18} />
                     </div>
                     <div>
-                      <h2 className="text-xl font-bold tracking-tight">
+                      <h2 className="font-headline text-headline-md text-on-surface">
                         Payment Schedule
                       </h2>
-                      <p className="text-xs text-slate-400">
+                      <p className="font-body text-body-sm text-on-surface-variant">
                         A 1-night deposit secures your suite. Settle any remaining
                         balance online anytime or upon arrival.
                       </p>
@@ -337,24 +590,24 @@ function CheckoutPageContent() {
                     <button
                       type="button"
                       onClick={() => setPaymentPlan("deposit")}
-                      className={`text-left p-5 rounded-2xl border-2 transition-all ${
+                      className={`text-left p-5 rounded-md border-2 transition-all ${
                         paymentPlan === "deposit"
-                          ? "border-amber-500 bg-amber-50/40 shadow-sm"
-                          : "border-slate-100 bg-slate-50/50 hover:border-slate-200"
+                          ? "border-primary bg-surface-container-low"
+                          : "border-outline-variant bg-surface-bright hover:border-primary/60"
                       }`}
                     >
                       <div className="flex items-center justify-between mb-2">
-                        <span className="font-bold text-slate-900">
+                        <span className="font-body text-title-md text-on-surface">
                           Pay 1-Night Deposit Now
                         </span>
-                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                        <span className="font-label text-[10px] uppercase px-2 py-0.5 rounded-sm bg-secondary-container text-on-secondary-container">
                           Default
                         </span>
                       </div>
-                      <p className="text-2xl font-black text-slate-950">
+                      <p className="font-headline text-headline-md text-primary tabular-nums">
                         {formatCurrency(pricing.depositCents, currency)}
                       </p>
-                      <p className="text-xs text-slate-500 mt-1">
+                      <p className="font-body text-body-sm text-on-surface-variant mt-1">
                         Remaining{" "}
                         {formatCurrency(
                           Math.max(0, pricing.totalCents - pricing.depositCents),
@@ -367,24 +620,24 @@ function CheckoutPageContent() {
                     <button
                       type="button"
                       onClick={() => setPaymentPlan("full")}
-                      className={`text-left p-5 rounded-2xl border-2 transition-all ${
+                      className={`text-left p-5 rounded-md border-2 transition-all ${
                         paymentPlan === "full"
-                          ? "border-amber-500 bg-amber-50/40 shadow-sm"
-                          : "border-slate-100 bg-slate-50/50 hover:border-slate-200"
+                          ? "border-primary bg-surface-container-low"
+                          : "border-outline-variant bg-surface-bright hover:border-primary/60"
                       }`}
                     >
                       <div className="flex items-center justify-between mb-2">
-                        <span className="font-bold text-slate-900">
+                        <span className="font-body text-title-md text-on-surface">
                           Pay Full Stay Now
                         </span>
-                        <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        <span className="font-label text-[10px] uppercase px-2 py-0.5 rounded-sm bg-emerald-100 text-emerald-800">
                           {pricing.nights} Nights
                         </span>
                       </div>
-                      <p className="text-2xl font-black text-slate-950">
+                      <p className="font-headline text-headline-md text-primary tabular-nums">
                         {formatCurrency(pricing.totalCents, currency)}
                       </p>
-                      <p className="text-xs text-slate-500 mt-1">
+                      <p className="font-body text-body-sm text-on-surface-variant mt-1">
                         Zero balance remaining at check-in.
                       </p>
                     </button>
@@ -392,66 +645,40 @@ function CheckoutPageContent() {
                 </section>
               )}
 
-            {/* 3. Payment Method Section */}
-            <section className="bg-white rounded-3xl p-8 shadow-sm border border-slate-100 overflow-hidden relative">
+            {/* 4. Payment Method Section */}
+            <section className="bg-surface-container-lowest rounded-md p-6 md:p-8 border border-outline-variant overflow-hidden relative">
               <div className="flex items-center justify-between gap-3 mb-6">
                 <div className="flex items-center gap-3">
-                  <div className="bg-blue-100 p-2 rounded-xl text-blue-700">
-                    <CreditCard size={20} />
+                  <div className="bg-on-primary-container p-2 rounded-sm text-primary">
+                    <CreditCard size={18} />
                   </div>
                   <div>
-                    <h2 className="text-xl font-bold tracking-tight">
+                    <h2 className="font-headline text-headline-md text-on-surface">
                       Secure Square Payment
                     </h2>
-                    <p className="text-xs text-slate-400">
-                      All amounts billed in {currency} with taxes & fees
+                    <p className="font-body text-body-sm text-on-surface-variant">
+                      All amounts billed in {currency} with taxes &amp; fees
                       included.
                     </p>
                   </div>
                 </div>
-                <span className="text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-600 px-3 py-1 rounded-full">
+                <span className="font-label text-label-sm uppercase bg-surface-container-low border border-outline-variant text-primary px-3 py-1 rounded-sm">
                   {currency}
                 </span>
               </div>
 
-              {!authChecked ? (
-                <div className="py-10 flex items-center justify-center gap-2 text-xs font-bold text-slate-400">
-                  <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
-                  Checking guest session...
-                </div>
-              ) : !user ? (
-                <div className="rounded-2xl bg-slate-50 border border-slate-200 p-6 text-center space-y-4">
-                  <div className="mx-auto w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
-                    <LogIn className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-slate-900">
-                      Sign in to Complete Your Reservation
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                      Your selected stay dates will be preserved automatically so
-                      you can manage receipts, balance payments, and
-                      cancellations from your guest profile.
-                    </p>
-                  </div>
-                  <Link href={loginReturnHref} className="inline-block">
-                    <Button className="bg-slate-950 hover:bg-amber-600 text-white rounded-xl px-8 py-6 font-black text-xs uppercase tracking-widest">
-                      Continue to Sign In
-                    </Button>
-                  </Link>
-                </div>
-              ) : !square.isConfigured ? (
-                <div className="rounded-2xl bg-amber-50 border border-amber-200 p-6 text-amber-900 space-y-2">
-                  <div className="flex items-center gap-2 font-bold text-sm">
-                    <AlertTriangle className="h-4 w-4 text-amber-600" />
+              {!square.isConfigured ? (
+                <div className="rounded-md bg-secondary-container/60 border border-secondary/30 p-5 text-on-secondary-container space-y-2">
+                  <div className="flex items-center gap-2 font-body text-title-md">
+                    <AlertTriangle className="h-4 w-4 text-secondary" />
                     Square Payments Not Yet Configured
                   </div>
-                  <p className="text-xs text-amber-800 leading-relaxed">
+                  <p className="font-body text-body-sm leading-relaxed">
                     An administrator needs to enter the Square Application ID,
                     Access Token, and Location in{" "}
                     <Link
                       href="/admin/settings"
-                      className="underline font-bold"
+                      className="underline font-semibold"
                     >
                       /admin/settings
                     </Link>{" "}
@@ -462,25 +689,25 @@ function CheckoutPageContent() {
                 <div className="space-y-6">
                   {/* Embedded vs Hosted Toggle */}
                   {square.enableWebPaymentsSdk && square.enableHostedCheckout && (
-                    <div className="grid grid-cols-2 gap-3 p-1.5 bg-slate-100 rounded-2xl">
+                    <div className="grid grid-cols-2 gap-2 p-1 bg-surface-container-low border border-outline-variant rounded-md">
                       <button
                         type="button"
                         onClick={() => setPaymentMode("embedded")}
-                        className={`py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                        className={`py-2.5 px-4 rounded-sm font-label text-label-sm uppercase transition-colors ${
                           paymentMode === "embedded"
-                            ? "bg-white text-slate-950 shadow-sm"
-                            : "text-slate-500 hover:text-slate-800"
+                            ? "bg-primary text-on-primary"
+                            : "text-on-surface-variant hover:text-primary"
                         }`}
                       >
-                        Card / Apple & Google Pay
+                        Card / Apple &amp; Google Pay
                       </button>
                       <button
                         type="button"
                         onClick={() => setPaymentMode("hosted")}
-                        className={`py-3 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                        className={`py-2.5 px-4 rounded-sm font-label text-label-sm uppercase transition-colors ${
                           paymentMode === "hosted"
-                            ? "bg-white text-slate-950 shadow-sm"
-                            : "text-slate-500 hover:text-slate-800"
+                            ? "bg-primary text-on-primary"
+                            : "text-on-surface-variant hover:text-primary"
                         }`}
                       >
                         Square Hosted Checkout
@@ -488,11 +715,17 @@ function CheckoutPageContent() {
                     </div>
                   )}
 
-                  {!datesSelected && (
-                    <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 text-xs font-semibold text-slate-500 flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-amber-600 shrink-0" />
-                      Select your check-in and check-out dates above to unlock
-                      payment.
+                  {(!datesSelected || !guestValidation.success) && (
+                    <div className="rounded-sm bg-surface-container-low border border-outline-variant p-4 font-body text-body-sm text-on-surface-variant flex items-center gap-2.5">
+                      <Calendar className="h-4 w-4 text-secondary shrink-0" />
+                      <span>
+                        {!datesSelected
+                          ? "Select your check-in and check-out dates above to unlock payment."
+                          : !guestValidation.success
+                            ? guestValidation.error.issues[0]?.message ||
+                              "Complete your name, email, and phone number above to unlock payment."
+                            : ""}
+                      </span>
                     </div>
                   )}
 
@@ -509,16 +742,24 @@ function CheckoutPageContent() {
                       checkOut={checkOut}
                       paymentPlan={pricing.paymentPlan}
                       bookingSourceCode={bookingSourceCode}
-                      buyerEmail={user.email}
+                      guestDetails={
+                        guestValidation.success
+                          ? guestValidation.data
+                          : undefined
+                      }
+                      buyerEmail={guestEmail || user?.email}
                       enableApplePay={square.enableApplePay}
                       enableGooglePay={square.enableGooglePay}
                       disabled={!canPay}
-                      onSuccess={({ bookingId }) => {
+                      onSuccess={({ bookingId, guestToken }) => {
                         toast.success(
                           "Reservation confirmed! Redirecting to your receipt..."
                         );
+                        const tokenQs = guestToken
+                          ? `&token=${encodeURIComponent(guestToken)}`
+                          : "";
                         router.push(
-                          `/checkout/confirmation?bookingId=${bookingId}`
+                          `/checkout/confirmation?bookingId=${bookingId}${tokenQs}`
                         );
                       }}
                       onError={(message) => {
@@ -527,25 +768,26 @@ function CheckoutPageContent() {
                     />
                   ) : (
                     <div className="space-y-4">
-                      <div className="rounded-2xl bg-slate-50 border border-slate-200 p-5 text-sm text-slate-600 space-y-2">
-                        <p className="font-bold text-slate-900">
+                      <div className="rounded-sm bg-surface-container-low border border-outline-variant p-5 text-sm text-on-surface-variant space-y-2">
+                        <p className="font-body text-title-md text-on-surface">
                           Redirect to Square Secure Checkout
                         </p>
-                        <p className="text-xs leading-relaxed">
+                        <p className="font-body text-body-sm leading-relaxed">
                           You will be redirected to Square&apos;s official hosted
                           checkout page to pay{" "}
-                          <span className="font-bold text-slate-900">
+                          <span className="font-semibold text-primary">
                             {formatCurrency(pricing.chargeNowCents, currency)}
                           </span>{" "}
                           using Card, Apple Pay, or Google Pay, then returned
-                          automatically to your LuxeStay confirmation page.
+                          automatically to your Pender &amp; Silk confirmation
+                          page.
                         </p>
                       </div>
                       <Button
                         type="button"
                         onClick={handleHostedCheckout}
                         disabled={!canPay || redirectingHosted}
-                        className="w-full bg-slate-950 hover:bg-amber-600 text-white py-7 rounded-2xl font-black text-[11px] uppercase tracking-[0.2em] transition-all shadow-xl shadow-slate-200 flex items-center justify-center gap-2"
+                        className="w-full rounded-full bg-primary hover:bg-primary-container text-on-primary py-6 font-body text-label-lg transition-colors flex items-center justify-center gap-2"
                       >
                         {redirectingHosted ? (
                           <>
@@ -566,13 +808,13 @@ function CheckoutPageContent() {
                 </div>
               )}
 
-              <div className="mt-6 flex gap-3 text-xs text-slate-500 bg-slate-50/70 p-4 rounded-xl border border-slate-100">
+              <div className="mt-6 flex gap-3 font-body text-body-sm text-on-surface-variant bg-surface-container-low p-4 rounded-sm border border-outline-variant">
                 <ShieldCheck
                   size={18}
-                  className="text-emerald-500 shrink-0 mt-0.5"
+                  className="text-emerald-700 shrink-0 mt-0.5"
                 />
                 <p>
-                  <strong>
+                  <strong className="text-on-surface">
                     Free Cancellation up to {policy.freeCancellationHours}h
                     before check-in:
                   </strong>{" "}

@@ -81,6 +81,11 @@ export default function NavbarClient({
               label="Chinatown"
               isActive={pathname === "/guide"}
             />
+            <NavLink
+              href="/manage-booking"
+              label="Manage Booking"
+              isActive={pathname === "/manage-booking"}
+            />
           </nav>
 
           {/* --- RIGHT ACTIONS --- */}

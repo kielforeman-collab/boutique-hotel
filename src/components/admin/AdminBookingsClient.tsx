@@ -30,9 +30,13 @@ import type { BookingLifecycleStatus } from "@/lib/types/pms";
 
 export interface AdminBookingItem {
   id: string;
+  confirmation_code?: string;
   user_id: string;
   guest_name: string;
   guest_email: string;
+  guest_phone?: string;
+  estimated_arrival_time?: string;
+  special_requests?: string;
   source_name: string;
   source_color: string;
   room_name: string;
@@ -86,6 +90,7 @@ export default function AdminBookingsClient({
       if (!q) return true;
       return (
         b.id.toLowerCase().includes(q) ||
+        (b.confirmation_code || "").toLowerCase().includes(q) ||
         b.guest_name.toLowerCase().includes(q) ||
         b.guest_email.toLowerCase().includes(q) ||
         b.source_name.toLowerCase().includes(q) ||
@@ -302,7 +307,7 @@ export default function AdminBookingsClient({
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-black text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg">
-                          {b.id.slice(0, 8).toUpperCase()}
+                          {b.confirmation_code || b.id.slice(0, 8).toUpperCase()}
                         </span>
                         <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full bg-slate-900 text-white">
                           {b.status.replace(/_/g, " ")}
@@ -330,7 +335,19 @@ export default function AdminBookingsClient({
                         {b.guest_email && b.guest_email !== b.guest_name
                           ? ` (${b.guest_email})`
                           : ""}
+                        {b.guest_phone ? ` · ${b.guest_phone}` : ""}
+                        {b.estimated_arrival_time
+                          ? ` · ETA: ${b.estimated_arrival_time}`
+                          : ""}
                       </p>
+                      {b.special_requests && (
+                        <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 mt-1">
+                          <span className="font-bold text-slate-700">
+                            Request:
+                          </span>{" "}
+                          {b.special_requests}
+                        </p>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-4">
