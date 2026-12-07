@@ -5,7 +5,7 @@ import { useState } from "react";
 import { cancelBooking } from "@/lib/services/bookingAction";
 import { formatCurrency } from "@/lib/utils";
 import { toast } from "sonner";
-import { Trash2, Loader2, AlertTriangle } from "lucide-react";
+import { XCircle, Loader2, AlertTriangle } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -69,29 +69,29 @@ export default function CancelBookingButton({
       <AlertDialogTrigger asChild>
         <button
           disabled={isCancelling}
-          className="flex items-center gap-2 text-red-500 hover:bg-red-50 px-4 py-2 rounded-xl transition-all text-[10px] font-black uppercase tracking-widest border border-red-100 disabled:opacity-50 disabled:cursor-not-allowed group"
+          className="inline-flex items-center justify-center gap-1.5 text-on-error-container bg-error-container/40 hover:bg-error-container px-4 py-2 rounded-full transition-colors font-label text-[10px] uppercase border border-error/30 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isCancelling ? (
-            <Loader2 size={14} className="animate-spin" />
+            <Loader2 size={13} className="animate-spin text-error" />
           ) : (
-            <Trash2 size={14} className="group-hover:animate-bounce" />
+            <XCircle size={13} className="text-error" />
           )}
-          {isCancelling ? "Processing..." : "Cancel Reservation"}
+          {isCancelling ? "Processing..." : "Cancel Stay"}
         </button>
       </AlertDialogTrigger>
 
-      <AlertDialogContent className="rounded-[2.5rem] border-none shadow-2xl bg-white p-10 max-w-[440px]">
+      <AlertDialogContent className="rounded-md border border-outline-variant bg-surface-container-lowest p-7 max-w-[440px]">
         <AlertDialogHeader className="flex flex-col items-center">
-          <div className="h-20 w-20 bg-red-50 rounded-full flex items-center justify-center mb-6">
-            <AlertTriangle className="text-red-500" size={40} />
+          <div className="h-14 w-14 bg-error-container rounded-full flex items-center justify-center mb-4">
+            <AlertTriangle className="text-error" size={26} />
           </div>
-          <AlertDialogTitle className="text-2xl font-black text-slate-900 text-center tracking-tight">
+          <AlertDialogTitle className="font-headline text-headline-md text-on-surface text-center">
             Cancel Reservation?
           </AlertDialogTitle>
-          <AlertDialogDescription className="text-slate-500 text-center text-sm font-medium leading-relaxed mt-2">
+          <AlertDialogDescription className="font-body text-body-sm text-on-surface-variant text-center leading-relaxed mt-2">
             {isFreeWindow ? (
               <>
-                You are within the free {freeCancellationHours}-hour
+                You are within the complimentary {freeCancellationHours}-hour
                 cancellation window.{" "}
                 {estimatedRefundCents > 0 ? (
                   <strong className="text-emerald-700">
@@ -107,7 +107,7 @@ export default function CancelBookingButton({
               <>
                 Check-in is within {freeCancellationHours} hours. The 1-night
                 deposit (
-                <strong className="text-slate-800">
+                <strong className="text-on-surface">
                   {formatCurrency(retainedDepositCents, currency)}
                 </strong>
                 ) is non-refundable.{" "}
@@ -125,13 +125,13 @@ export default function CancelBookingButton({
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        <AlertDialogFooter className="flex flex-col sm:flex-row gap-3 mt-10 w-full">
-          <AlertDialogCancel className="flex-1 rounded-2xl border-slate-100 py-6 font-black text-[10px] uppercase tracking-[0.2em] text-slate-400 hover:bg-slate-50 hover:text-slate-600 transition-all">
+        <AlertDialogFooter className="flex flex-col sm:flex-row gap-2.5 mt-6 w-full">
+          <AlertDialogCancel className="flex-1 rounded-full border border-outline-variant bg-surface-container-low py-2.5 font-body text-label-lg text-on-surface hover:border-primary transition-colors">
             Keep Stay
           </AlertDialogCancel>
           <AlertDialogAction
             onClick={handleCancel}
-            className="flex-1 rounded-2xl bg-red-500 py-6 font-black text-[10px] uppercase tracking-[0.2em] text-white hover:bg-red-600 shadow-xl shadow-red-100 transition-all"
+            className="flex-1 rounded-full bg-error py-2.5 font-body text-label-lg text-on-error hover:bg-error/90 transition-colors"
           >
             Confirm Cancel
           </AlertDialogAction>

@@ -46,17 +46,17 @@ export default function PayBalanceButton({
       type="button"
       onClick={handlePayBalance}
       disabled={loading}
-      className="flex items-center gap-2 bg-amber-500 hover:bg-slate-950 text-white px-4 py-2.5 rounded-xl transition-all text-[10px] font-black uppercase tracking-widest shadow-sm disabled:opacity-50"
+      className="inline-flex items-center justify-center gap-1.5 bg-primary hover:bg-primary-container text-on-primary px-4 py-2 rounded-full transition-colors font-label text-[10px] uppercase disabled:opacity-50"
     >
       {loading ? (
-        <Loader2 size={14} className="animate-spin" />
+        <Loader2 size={13} className="animate-spin" />
       ) : (
-        <CreditCard size={14} />
+        <CreditCard size={13} />
       )}
       {loading
         ? "Opening Square..."
         : `Pay Balance (${formatCurrency(remainingBalanceCents, currency)})`}
-      {!loading && <ExternalLink size={12} />}
+      {!loading && <ExternalLink size={11} />}
     </button>
   );
 }
