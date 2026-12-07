@@ -171,29 +171,57 @@ export async function POST(request: NextRequest) {
           | { card?: { card_brand?: string; last_4?: string } }
           | undefined;
 
-        // Locate matching booking_payments row by square_payment_id or square_order_id
-        let ledgerRow: { id: string; booking_id: string; status: string } | null =
-          null;
+        // Locate matching booking_payments row(s) by square_payment_id or square_order_id
+        let ledgerRows: Array<{ id: string; booking_id: string; status: string }> =
+          [];
 
         if (sqPaymentId) {
           const { data } = await admin
             .from("booking_payments")
             .select("id, booking_id, status")
-            .eq("square_payment_id", sqPaymentId)
-            .maybeSingle();
-          ledgerRow = data;
+            .eq("square_payment_id", sqPaymentId);
+          ledgerRows = (data ?? []) as Array<{
+            id: string;
+            booking_id: string;
+            status: string;
+          }>;
         }
 
-        if (!ledgerRow && sqOrderId) {
+        if (ledgerRows.length === 0 && sqOrderId) {
           const { data } = await admin
             .from("booking_payments")
             .select("id, booking_id, status")
-            .eq("square_order_id", sqOrderId)
-            .maybeSingle();
-          ledgerRow = data;
+            .eq("square_order_id", sqOrderId);
+          ledgerRows = (data ?? []) as Array<{
+            id: string;
+            booking_id: string;
+            status: string;
+          }>;
         }
 
-        if (ledgerRow) {
+        const isGroupPayment = ledgerRows.length > 1;
+        const ledgerRow = ledgerRows[0] ?? null;
+
+        if (ledgerRow && isGroupPayment) {
+          // Multi-suite group payment: sync non-amount metadata across sibling rows
+          // without overwriting per-suite refunded_cents allocations.
+          const metaUpdate: Record<string, unknown> = {
+            receipt_url: payment.receipt_url
+              ? String(payment.receipt_url)
+              : undefined,
+            card_brand: cardDetails?.card?.card_brand ?? undefined,
+            card_last_4: cardDetails?.card?.last_4 ?? undefined,
+            updated_at: new Date().toISOString(),
+          };
+          await admin
+            .from("booking_payments")
+            .update(metaUpdate)
+            .in(
+              "id",
+              ledgerRows.map((r) => r.id)
+            );
+          affectedBookingId = ledgerRow.booking_id;
+        } else if (ledgerRow) {
           affectedBookingId = ledgerRow.booking_id;
 
           const updateFields: Record<string, unknown> = {

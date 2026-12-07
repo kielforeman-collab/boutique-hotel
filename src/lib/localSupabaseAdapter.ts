@@ -36,6 +36,7 @@ interface LocalDbSchema {
   gift_vouchers: Array<Record<string, unknown>>;
   gift_voucher_redemptions: Array<Record<string, unknown>>;
   guest_profiles: Array<Record<string, unknown>>;
+  booking_groups: Array<Record<string, unknown>>;
 }
 
 type TableName = keyof LocalDbSchema;
@@ -375,7 +376,19 @@ function createInitialDb(): LocalDbSchema {
       created_at: now,
     })),
     room_blocks: [],
-    room_connections: [],
+    room_connections: [
+      {
+        room_id: room1,
+        connected_room_id: room2,
+        connection_note: "Connecting interior door",
+      },
+      {
+        room_id: room2,
+        connected_room_id: room1,
+        connection_note: "Connecting interior door",
+      },
+    ],
+    booking_groups: [],
     channel_connections: [],
     channel_sync_logs: [],
     rate_rules: [
@@ -620,6 +633,7 @@ function readDb(): LocalDbSchema {
       gift_vouchers: parsed.gift_vouchers ?? defaults.gift_vouchers,
       gift_voucher_redemptions: parsed.gift_voucher_redemptions ?? [],
       guest_profiles: parsed.guest_profiles ?? [],
+      booking_groups: parsed.booking_groups ?? [],
     };
   } catch {
     return createInitialDb();

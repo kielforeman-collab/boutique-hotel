@@ -13,6 +13,7 @@ import {
   Building2,
   Calendar,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronRight,
   CigaretteOff,
@@ -20,6 +21,7 @@ import {
   Compass,
   Flame,
   Laptop,
+  Layers,
   Link2,
   Loader2,
   Maximize,
@@ -36,6 +38,7 @@ import {
 } from "lucide-react";
 import { getRoomById } from "@/lib/services/roomService";
 import WaitlistInlineForm from "@/components/rooms/WaitlistInlineForm";
+import { useStayCart } from "@/components/cart/StayCartContext";
 import {
   formatBathrooms,
   formatBedSummary,
@@ -99,6 +102,7 @@ const AMENITY_ICONS: Record<AmenityDefinition["icon"], LucideIcon> = {
 export default function RoomDetailsPage() {
   const params = useParams();
   const router = useRouter();
+  const { addSuite, addSuiteBundle, removeSuite, isInCart } = useStayCart();
   const [room, setRoom] = useState<SuiteRecord | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -439,25 +443,67 @@ export default function RoomDetailsPage() {
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {room.connected_rooms.map((conn) => (
-                    <Link
+                    <div
                       key={conn.id}
-                      href={`/rooms/${conn.slug || conn.id}`}
-                      className="flex items-center justify-between p-4 rounded-sm bg-surface-container-low border border-outline-variant hover:border-primary transition-colors group"
+                      className="flex flex-col justify-between gap-3 p-4 rounded-sm bg-surface-container-low border border-outline-variant"
                     >
-                      <div>
-                        <p className="font-body text-title-md text-on-surface group-hover:text-primary">
-                          {conn.name}
-                        </p>
-                        <p className="font-label text-label-sm text-on-surface-variant uppercase">
-                          {conn.connection_note}
-                          {typeof conn.price_per_night === "number" &&
-                          conn.price_per_night > 0
-                            ? ` · CA$${conn.price_per_night}/night`
-                            : ""}
-                        </p>
-                      </div>
-                      <ChevronRight className="h-4 w-4 text-secondary group-hover:translate-x-0.5 transition-transform" />
-                    </Link>
+                      <Link
+                        href={`/rooms/${conn.slug || conn.id}`}
+                        className="flex items-center justify-between group"
+                      >
+                        <div>
+                          <p className="font-body text-title-md text-on-surface group-hover:text-primary">
+                            {conn.name}
+                          </p>
+                          <p className="font-label text-label-sm text-on-surface-variant uppercase">
+                            {conn.connection_note}
+                            {typeof conn.price_per_night === "number" &&
+                            conn.price_per_night > 0
+                              ? ` · CA$${conn.price_per_night}/night`
+                              : ""}
+                          </p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-secondary group-hover:translate-x-0.5 transition-transform" />
+                      </Link>
+                      {isBookable && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            addSuiteBundle(
+                              [
+                                {
+                                  id: room.id,
+                                  slug: room.slug,
+                                  name: room.name,
+                                  category: room.category,
+                                  image_url: room.image_url,
+                                  price_per_night: room.price_per_night,
+                                  max_adults: room.max_adults,
+                                  max_children: room.max_children,
+                                },
+                                {
+                                  id: conn.id,
+                                  slug: conn.slug,
+                                  name: conn.name,
+                                  category: "Adjoining Suite",
+                                  image_url: room.image_url,
+                                  price_per_night: conn.price_per_night ?? 0,
+                                },
+                              ],
+                              {
+                                checkIn: checkIn || undefined,
+                                checkOut: checkOut || undefined,
+                              }
+                            );
+                            router.push("/checkout/group");
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-primary hover:bg-primary-container text-on-primary py-2 px-4 font-label text-label-sm uppercase transition-colors"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                          <span>Book Both Adjoining Suites</span>
+                        </button>
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>
@@ -618,19 +664,64 @@ export default function RoomDetailsPage() {
                 )}
 
                 {isBookable ? (
-                  <button
-                    type="button"
-                    disabled={Boolean(checkIn && checkOut && dateAvailable === false)}
-                    onClick={handleBookingRedirect}
-                    className="w-full rounded-full bg-primary hover:bg-primary-container disabled:bg-surface-container-high disabled:text-on-surface-variant disabled:cursor-not-allowed text-on-primary py-3.5 px-6 font-body text-label-lg transition-colors duration-150 flex items-center justify-center gap-2 group"
-                  >
-                    <span>
-                      {checkIn && checkOut && dateAvailable === false
-                        ? "Choose Different Dates"
-                        : "Reserve This Suite"}
-                    </span>
-                    <ChevronRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
-                  </button>
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      disabled={Boolean(checkIn && checkOut && dateAvailable === false)}
+                      onClick={handleBookingRedirect}
+                      className="w-full rounded-full bg-primary hover:bg-primary-container disabled:bg-surface-container-high disabled:text-on-surface-variant disabled:cursor-not-allowed text-on-primary py-3.5 px-6 font-body text-label-lg transition-colors duration-150 flex items-center justify-center gap-2 group"
+                    >
+                      <span>
+                        {checkIn && checkOut && dateAvailable === false
+                          ? "Choose Different Dates"
+                          : "Reserve This Suite"}
+                      </span>
+                      <ChevronRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isInCart(room.id)) {
+                          removeSuite(room.id);
+                        } else {
+                          addSuite(
+                            {
+                              id: room.id,
+                              slug: room.slug,
+                              name: room.name,
+                              category: room.category,
+                              image_url: room.image_url,
+                              price_per_night: room.price_per_night,
+                              max_adults: room.max_adults,
+                              max_children: room.max_children,
+                            },
+                            {
+                              checkIn: checkIn || undefined,
+                              checkOut: checkOut || undefined,
+                            }
+                          );
+                        }
+                      }}
+                      className={`w-full rounded-full border py-2.5 px-5 font-label text-label-sm uppercase transition-colors flex items-center justify-center gap-2 ${
+                        isInCart(room.id)
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-outline-variant bg-surface-container-low hover:border-primary text-on-surface"
+                      }`}
+                    >
+                      {isInCart(room.id) ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          <span>In Multi-Suite Stay Cart</span>
+                        </>
+                      ) : (
+                        <>
+                          <Layers className="h-3.5 w-3.5 text-secondary" />
+                          <span>Add to Multi-Suite Stay Cart</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 ) : (
                   <div className="space-y-2.5">
                     <button

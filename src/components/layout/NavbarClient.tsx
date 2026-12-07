@@ -19,8 +19,10 @@ import {
   BedDouble,
   Home,
   CalendarRange,
+  Layers,
 } from "lucide-react";
 import { signOutAction } from "@/app/(auth)/login/actions";
+import { useStayCart } from "@/components/cart/StayCartContext";
 
 interface NavbarUser {
   email: string | null;
@@ -40,6 +42,7 @@ export default function NavbarClient({
 }: NavbarClientProps) {
   const pathname = usePathname();
   const isAdminRoute = pathname.startsWith("/admin");
+  const { items: cartItems, openDrawer: openCartDrawer } = useStayCart();
 
   return (
     <>
@@ -90,6 +93,21 @@ export default function NavbarClient({
 
           {/* --- RIGHT ACTIONS --- */}
           <div className="flex items-center gap-3 md:gap-4">
+            {!isAdminRoute && cartItems.length > 0 && (
+              <button
+                type="button"
+                onClick={openCartDrawer}
+                className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-lowest hover:border-primary px-3.5 py-2 font-label text-label-sm uppercase text-primary transition-colors"
+                aria-label={`Open Stay Cart (${cartItems.length} suites)`}
+              >
+                <Layers className="h-3.5 w-3.5 text-secondary" />
+                <span className="hidden sm:inline">Stay Cart</span>
+                <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary text-on-primary px-1.5 text-[10px]">
+                  {cartItems.length}
+                </span>
+              </button>
+            )}
+
             {isAdmin ? (
               <Link
                 href={isAdminRoute ? "/rooms" : "/admin/dashboard"}

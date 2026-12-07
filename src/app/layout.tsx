@@ -11,6 +11,8 @@ import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import AdminAwareFooter from "@/components/layout/AdminAwareFooter";
 import { Toaster } from "@/components/ui/sonner";
+import { StayCartProvider } from "@/components/cart/StayCartContext";
+import StayCartDrawer from "@/components/cart/StayCartDrawer";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { buildHotelJsonLd, getSiteOrigin } from "@/lib/seo";
 
@@ -89,11 +91,14 @@ export default async function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(hotelJsonLd) }}
         />
-        <Navbar />
-        <main className="flex-grow">{children}</main>
-        <AdminAwareFooter>
-          <Footer />
-        </AdminAwareFooter>
+        <StayCartProvider>
+          <Navbar />
+          <main className="flex-grow">{children}</main>
+          <AdminAwareFooter>
+            <Footer />
+          </AdminAwareFooter>
+          <StayCartDrawer />
+        </StayCartProvider>
         <Toaster richColors position="top-right" />
       </body>
     </html>

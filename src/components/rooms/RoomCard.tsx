@@ -1,3 +1,5 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -9,9 +11,12 @@ import {
   Compass,
   CheckCircle2,
   AlertCircle,
+  Layers,
+  Check,
 } from "lucide-react";
 import type { SuiteRecord } from "@/lib/types/rooms";
 import { formatBedSummary } from "@/lib/services/roomUtils";
+import { useStayCart } from "@/components/cart/StayCartContext";
 
 export type RoomCardInput = Pick<
   SuiteRecord,
@@ -36,6 +41,9 @@ export default function RoomCard({
   room: RoomCardInput;
   queryString?: string;
 }) {
+  const { isInCart, addSuite, removeSuite } = useStayCart();
+  const inCart = isInCart(room.id);
+
   const guestCapacity =
     room.capacity ??
     (room.max_adults ? room.max_adults + (room.max_children ?? 0) : 2);
@@ -53,6 +61,33 @@ export default function RoomCard({
     room.stayNights > 0 &&
     typeof room.stayTotalDollars === "number";
   const isUnavailableForSearch = room.available === false;
+  const canBundle =
+    !isUnavailableForSearch &&
+    (room.status === undefined || room.status === "active");
+
+  const handleToggleCart = () => {
+    if (inCart) {
+      removeSuite(room.id);
+      return;
+    }
+    const qs = new URLSearchParams(queryString || "");
+    addSuite(
+      {
+        id: room.id,
+        slug: room.slug,
+        name: room.name,
+        category: room.category,
+        image_url: room.image_url,
+        price_per_night: room.price_per_night,
+        max_adults: room.max_adults,
+        max_children: room.max_children,
+      },
+      {
+        checkIn: qs.get("checkIn") || qs.get("checkin") || undefined,
+        checkOut: qs.get("checkOut") || qs.get("checkout") || undefined,
+      }
+    );
+  };
 
   return (
     <article
@@ -189,18 +224,45 @@ export default function RoomCard({
           </div>
         </div>
 
-        {/* CTA Button */}
-        <Link
-          href={detailHref}
-          className={`mt-auto inline-flex items-center justify-center gap-2 w-full rounded-full py-2.5 px-5 font-body text-label-lg transition-colors duration-150 ${
-            isUnavailableForSearch
-              ? "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:border-primary hover:text-primary"
-              : "bg-primary hover:bg-primary-container text-on-primary"
-          }`}
-        >
-          <span>{isUnavailableForSearch ? "View Other Dates" : "View Suite"}</span>
-          <ArrowUpRight className="h-4 w-4" />
-        </Link>
+        {/* CTA Buttons */}
+        <div className="mt-auto flex items-center gap-2">
+          <Link
+            href={detailHref}
+            className={`inline-flex items-center justify-center gap-2 flex-1 rounded-full py-2.5 px-4 font-body text-label-lg transition-colors duration-150 ${
+              isUnavailableForSearch
+                ? "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:border-primary hover:text-primary"
+                : "bg-primary hover:bg-primary-container text-on-primary"
+            }`}
+          >
+            <span>{isUnavailableForSearch ? "View Other Dates" : "View Suite"}</span>
+            <ArrowUpRight className="h-4 w-4" />
+          </Link>
+
+          {canBundle && (
+            <button
+              type="button"
+              onClick={handleToggleCart}
+              title={inCart ? "Remove from Stay Cart" : "Add to Multi-Suite Stay Cart"}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-full py-2.5 px-3.5 border font-label text-label-sm uppercase transition-colors shrink-0 ${
+                inCart
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-outline-variant bg-surface-container-low text-on-surface hover:border-primary hover:text-primary"
+              }`}
+            >
+              {inCart ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>In Cart</span>
+                </>
+              ) : (
+                <>
+                  <Layers className="h-3.5 w-3.5 text-secondary" />
+                  <span>+ Cart</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );
