@@ -10,6 +10,7 @@
 | Phase | Feature | Category | Primary User Value |
 | :--- | :--- | :--- | :--- |
 | **Phase 5** | Digital Pre-Arrival Check-In | Guest Experience | Faster lobby arrival; surfaces preferences & valet plates on `/admin/housekeeping` |
+| **Phase 5B** | Automated Cleaner Turnover Alerts | Operations Automation | Auto-notifies cleaners on checkout, back-to-back turnarounds, and daily morning digest |
 | **Phase 6** | Sold-Out Date Waitlist Alerts | Conversion Recovery | Captures high-intent guests on booked-out dates and auto-notifies on cancellation |
 | **Phase 7** | Digital Gift Cards / Stay Vouchers (`/gift-cards`) | Direct Revenue | High-margin prepaid Square gift certificates with partial-balance redemption |
 | **Phase 8** | Guest CRM & VIP Directory (`/admin/guests`) | Repeat Hospitality | Unified repeat-guest profiles, lifetime spend, VIP tags, and stay preferences |
@@ -38,6 +39,30 @@ Allow confirmed guests to complete pre-arrival preferences before arriving at 14
 - **PMS UI:** Surface a **"Pre-Checked In"** badge, pillow/tea prep chips, and valet plate inside `src/components/admin/AdminHousekeepingClient.tsx` and `src/components/admin/AdminBookingsClient.tsx`.
 - **Tests:** Zod validation and authorization checks in `src/lib/services/__tests__/`.
 - **Security & Scheduling Safeguards:** Treat valet plate and stay preferences as guest PII (admin-only RLS; never exposed in public endpoints). Schedule automated T-48h pre-arrival email triggers via `vercel.json` cron (`CRON_SECRET`-authenticated) rather than relying solely on manual front-desk sends.
+
+---
+
+## Phase 5B: Automated Cleaner Turnover Alerts
+
+### Goals
+Automatically alert housekeeping staff the moment a suite needs cleaning—on guest check-out, urgent same-day back-to-back turnovers, manual dirty flags, and a scheduled morning turnover digest—so rooms are turned around on time without front-desk chasing.
+
+### Schema (`supabase/migrations/YYYYMMDD_cleaner_notifications.sql`)
+- Add columns to `public.hotel_settings`:
+  - `housekeeping_notify_emails text NOT NULL DEFAULT ''` (comma-separated cleaner/supervisor email list configurable in `/admin/settings`)
+  - `housekeeping_notify_on_checkout boolean NOT NULL DEFAULT true`
+  - `housekeeping_daily_digest_enabled boolean NOT NULL DEFAULT true`
+- Add columns to `public.rooms`:
+  - `assigned_cleaner_email text NOT NULL DEFAULT ''` (optional per-suite override; falls back to `hotel_settings.housekeeping_notify_emails`)
+  - `last_cleaning_alert_at timestamptz` (cooldown/dedupe guard against repeated toggle spam)
+
+### Triggers, API & UI Touchpoints
+- **Real-Time Checkout Trigger:** Inside `transitionBookingStatus` (`src/lib/services/adminCalendarAction.ts`) when a stay transitions to `checked_out` (and marks `housekeeping_status = 'dirty'`), check whether another confirmed stay arrives today (`back-to-back` urgency) and automatically dispatch a turnover email via `dispatchTransactionalEmail`.
+- **Scheduled Morning Digest (Cron):** Add `GET /api/housekeeping/daily-digest` (protected by `CRON_SECRET` via `vercel.json` at 08:00 hotel time) emailing a single prioritized list of today's departures, already-dirty suites, same-day turnarounds, and suite prep notes (guest count, crib/pillow/tea prep).
+- **Email Templates:** Add `buildCleanerTurnoverEmail` and `buildDailyHousekeepingDigestEmail` in `src/lib/services/emailUtils.ts` (escaped HTML, clear suite name/floor, urgency badge, next check-in time).
+- **One-Tap Cleaner Ready Action (Optional):** Include a short-lived HMAC-signed link (24h TTL) so the cleaner can tap **"Mark Suite Ready for Inspection"** directly from their phone without needing an Admin PMS login (transitions `dirty → inspecting`).
+- **Admin UI:** Configure cleaner recipient emails and toggles in `/admin/settings`; show last-alerted timestamp and a manual **"Notify Cleaner"** button per suite in `src/components/admin/AdminHousekeepingClient.tsx`.
+- **Security & Privacy Safeguards:** Minimize guest PII in cleaner emails (include suite name, arrival time, guest count, and bedding/prep notes—never guest email, phone, or payment details). Enforce a short cooldown on `last_cleaning_alert_at` to prevent duplicate alert storms; note Resend live delivery must be configured in `/admin/settings` for outbound emails.
 
 ---
 
