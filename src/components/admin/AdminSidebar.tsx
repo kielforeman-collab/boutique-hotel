@@ -10,10 +10,12 @@ import {
   UserCog, 
   Settings, 
   History,
-  ShieldCheck
+  ShieldCheck,
+  Rocket
 } from 'lucide-react'
 
 const adminLinks = [
+  { href: '/admin/setup', label: 'Setup Wizard', icon: Rocket },
   { href: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/admin/rooms', label: 'Rooms', icon: BedDouble },
   { href: '/admin/bookings', label: 'Bookings', icon: CalendarCheck },

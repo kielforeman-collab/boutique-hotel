@@ -104,7 +104,7 @@ export default async function AdminDashboardPage() {
 
         <div className="flex items-center gap-3">
           <Link
-            href="/admin/settings"
+            href={square.isConfigured ? "/admin/settings" : "/admin/setup"}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold border transition ${
               square.isConfigured
                 ? square.environment === "production"
@@ -116,7 +116,7 @@ export default async function AdminDashboardPage() {
             <Settings className="h-4 w-4" />
             {square.isConfigured
               ? `Square ${square.environment === "production" ? "Live" : "Sandbox"} Active`
-              : "Configure Square Keys"}
+              : "Launch Setup Wizard"}
           </Link>
           <Link
             href="/admin/bookings"

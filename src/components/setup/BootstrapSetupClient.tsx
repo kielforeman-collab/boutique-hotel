@@ -1,0 +1,220 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { toast } from "sonner";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Database,
+  ExternalLink,
+  Loader2,
+  Rocket,
+  Save,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { writeLocalEnvFromSetupGui } from "@/lib/services/setupAction";
+
+interface BootstrapSetupClientProps {
+  isDev: boolean;
+  hasSupabaseUrl: boolean;
+  hasSupabaseAnonKey: boolean;
+  hasServiceRoleKey: boolean;
+}
+
+export default function BootstrapSetupClient({
+  isDev,
+  hasSupabaseUrl,
+  hasSupabaseAnonKey,
+  hasServiceRoleKey,
+}: BootstrapSetupClientProps) {
+  const [supabaseUrl, setSupabaseUrl] = useState("");
+  const [supabaseAnonKey, setSupabaseAnonKey] = useState("");
+  const [supabaseServiceRoleKey, setSupabaseServiceRoleKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [savedLocal, setSavedLocal] = useState(false);
+
+  const allReady = hasSupabaseUrl && hasSupabaseAnonKey && hasServiceRoleKey;
+
+  const handleSaveLocal = async () => {
+    setSaving(true);
+    try {
+      const res = await writeLocalEnvFromSetupGui({
+        supabaseUrl,
+        supabaseAnonKey,
+        supabaseServiceRoleKey,
+      });
+      if (res.success) {
+        setSavedLocal(true);
+        toast.success(
+          "Saved .env.local! Restart `npm run dev` once, then open /admin/setup."
+        );
+      } else {
+        toast.error(res.error || "Could not write .env.local.");
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <main className="min-h-screen bg-slate-50 pt-28 pb-24 px-4">
+      <div className="max-w-2xl mx-auto bg-white rounded-[2.5rem] shadow-xl border border-slate-100 p-8 md:p-12 space-y-8">
+        <div className="space-y-2">
+          <div className="inline-flex items-center gap-2 text-amber-600 text-[10px] font-black uppercase tracking-[0.25em]">
+            <Rocket className="h-4 w-4" /> First-Time Platform Bootstrap
+          </div>
+          <h1 className="text-3xl font-black text-slate-950 tracking-tight">
+            Connect Supabase to Unlock the GUI Installer
+          </h1>
+          <p className="text-sm text-slate-500">
+            LuxeStay only requires <strong>3 Supabase keys</strong> to boot.
+            All Square credentials, webhooks, Canadian tax rates, and policies
+            are configured inside the{" "}
+            <strong className="text-slate-800">/admin/setup</strong> GUI.
+          </p>
+        </div>
+
+        {/* Status pills */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {[
+            { label: "Supabase URL", ok: hasSupabaseUrl },
+            { label: "Anon Public Key", ok: hasSupabaseAnonKey },
+            { label: "Service Role Key", ok: hasServiceRoleKey },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center gap-2 ${
+                item.ok
+                  ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                  : "bg-slate-50 border-slate-200 text-slate-500"
+              }`}
+            >
+              <CheckCircle2
+                className={`h-4 w-4 ${
+                  item.ok ? "text-emerald-600" : "text-slate-300"
+                }`}
+              />
+              {item.label}
+            </div>
+          ))}
+        </div>
+
+        {allReady ? (
+          <div className="rounded-3xl bg-emerald-50 border border-emerald-200 p-6 space-y-4 text-center">
+            <p className="text-sm font-bold text-emerald-900">
+              Supabase is connected! Continue to the interactive 4-step Square
+              Setup Wizard.
+            </p>
+            <Link
+              href="/admin/setup"
+              className="inline-flex items-center gap-2 bg-slate-950 hover:bg-amber-600 text-white px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-widest transition"
+            >
+              Open Admin Setup Wizard <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        ) : isDev ? (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
+                <Database className="h-4 w-4 text-amber-600" /> Local Dev
+                Auto-Configure (.env.local)
+              </p>
+              <a
+                href="https://supabase.com/dashboard/project/_/settings/api"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-bold text-amber-700 hover:underline inline-flex items-center gap-1"
+              >
+                Find keys in Supabase <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">
+                  NEXT_PUBLIC_SUPABASE_URL
+                </label>
+                <input
+                  type="url"
+                  value={supabaseUrl}
+                  onChange={(e) => setSupabaseUrl(e.target.value)}
+                  placeholder="https://your-project-ref.supabase.co"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">
+                  NEXT_PUBLIC_SUPABASE_ANON_KEY
+                </label>
+                <input
+                  type="password"
+                  value={supabaseAnonKey}
+                  onChange={(e) => setSupabaseAnonKey(e.target.value)}
+                  placeholder="eyJ..."
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">
+                  SUPABASE_SERVICE_ROLE_KEY
+                </label>
+                <input
+                  type="password"
+                  value={supabaseServiceRoleKey}
+                  onChange={(e) => setSupabaseServiceRoleKey(e.target.value)}
+                  placeholder="eyJ... (required for Supabase Vault & webhooks)"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              onClick={handleSaveLocal}
+              disabled={saving}
+              className="w-full bg-slate-950 hover:bg-amber-600 text-white py-6 rounded-2xl font-black text-xs uppercase tracking-widest"
+            >
+              {saving ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              ) : (
+                <Save className="h-4 w-4 mr-2" />
+              )}
+              Write .env.local Automatically
+            </Button>
+
+            {savedLocal && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs font-semibold text-amber-900">
+                <code>.env.local</code> written! Restart <code>npm run dev</code>{" "}
+                once so Next.js loads the new Supabase keys, then visit{" "}
+                <Link href="/admin/setup" className="underline font-black">
+                  /admin/setup
+                </Link>
+                .
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-amber-50 border border-amber-200 p-6 text-xs text-amber-900 space-y-2 leading-relaxed">
+            <p className="font-black uppercase tracking-wider">
+              Add these 3 keys in your hosting provider (e.g. Vercel → Settings
+              → Environment Variables):
+            </p>
+            <ul className="list-disc pl-5 font-mono space-y-1">
+              <li>NEXT_PUBLIC_SUPABASE_URL</li>
+              <li>NEXT_PUBLIC_SUPABASE_ANON_KEY</li>
+              <li>SUPABASE_SERVICE_ROLE_KEY</li>
+            </ul>
+            <p className="pt-2">
+              Redeploy once, then open <strong>/admin/setup</strong> to finish
+              everything else (DB migration, Square keys, Webhooks, Taxes) in
+              the browser GUI.
+            </p>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}

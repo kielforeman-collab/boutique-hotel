@@ -109,42 +109,42 @@ lib/                      # Core Logic
 ├── services/             # API & Data Fetching Services
 ├── supabase.ts           # Supabase Client Configuration
 └── utils.ts              # Helper Functions
+```
 
+---
 
+## ⚡ One-Click Deploy & All-GUI Setup
 
+### Option 1: Deploy to Vercel (1 Click)
 
-⚙️ Environment Setup
-To run this project locally, create a .env.local file in the root directory and add the following keys:
- # 🔐 NextAuth / Auth.js Configuration
-AUTH_SECRET="your_generated_secret_here"
-NEXTAUTH_URL="http://localhost:3000"
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fkielforeman-collab%2Fboutique-hotel&env=NEXT_PUBLIC_SUPABASE_URL,NEXT_PUBLIC_SUPABASE_ANON_KEY,SUPABASE_SERVICE_ROLE_KEY&envDescription=Only%20these%203%20Supabase%20keys%20are%20needed%20to%20boot%20LuxeStay.%20Square%20keys%2C%20webhooks%2C%20and%20Canadian%20taxes%20are%20configured%20in%20%2Fadmin%2Fsetup.&project-name=luxestay-hotel)
 
-# 🌐 Google OAuth Provider
-AUTH_GOOGLE_ID="your_google_client_id"
-AUTH_GOOGLE_SECRET="your_google_client_secret"
+1. Click **Deploy with Vercel** and enter only your **3 Supabase keys** (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`).
+2. Sign in as an admin and open **`/admin/setup`** — the interactive 4-step **GUI Setup Wizard** handles everything else automatically:
+   - **Step 1:** 1-click Database Migration & Supabase Vault installer (or 1-click Copy SQL + direct Supabase SQL Editor link).
+   - **Step 2:** Connect Square Sandbox/Production (token encrypted in Supabase Vault, active CAD Location auto-selected).
+   - **Step 3:** 1-click Auto-Register Square Webhook & Live Test Ping (signature key automatically saved to Supabase Vault).
+   - **Step 4:** 1-click Canadian Province Tax & Fee Preset (CAD inclusive line-item breakdown).
 
-# 🗄️ Supabase Database (Public & Private Keys)
-NEXT_PUBLIC_SUPABASE_URL="[https://your-project.supabase.co](https://your-project.supabase.co)"
-NEXT_PUBLIC_SUPABASE_ANON_KEY="your_public_anon_key"
-SUPABASE_SERVICE_ROLE_KEY="your_service_role_key"
+### Option 2: Run Locally (GUI Bootstrap)
 
+```bash
+npm install
+npm run dev
+```
 
-🛠️ Tech Stack & Tools
-Frontend
-Framework: Next.js 15 (App Router)
+Open **`http://localhost:3000/setup`** in your browser — enter your 3 Supabase keys in the GUI to write `.env.local` automatically, restart `npm run dev` once, then finish in **`/admin/setup`**.
 
-Language: TypeScript
+---
 
-Styling: Tailwind CSS + Custom Animations
+## 🛠️ Tech Stack
 
-Icons: Lucide React
+- **Framework:** Next.js 16.5 (App Router + Turbopack + `proxy.ts`), React 19.3, TypeScript 6
+- **Styling:** Tailwind CSS 4.3, Radix UI, Lucide Icons, Sonner Toasts
+- **Database & Auth:** Supabase (PostgreSQL, SSR Auth, Row Level Security, Supabase Vault)
+- **Payments:** Square Node.js SDK v46 (`SquareClient`), Square Web Payments SDK (Card, Apple Pay, Google Pay, 3DS/SCA), Square Checkout API (Payment Links), HMAC-SHA256 Webhooks, Automated 24h Deposit-Retention Refunds
 
-Backend & Auth
-Database: Supabase (PostgreSQL)
+---
 
-Authentication: NextAuth (with Google Provider & Supabase Adapter)
-
-Security: Row Level Security (RLS) & Protected Middleware
-
-🤝 Contributing
+## 🤝 Contributing
 Contributions are welcome! Please feel free to submit a Pull Request.
