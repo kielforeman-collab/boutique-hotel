@@ -99,9 +99,9 @@ function LoginContent() {
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <>
-                      <ShieldCheck className="h-4 w-4 text-inverse-primary" />
+                      <ShieldCheck className="h-4 w-4 text-on-primary" />
                       <span>Sign in as Local Admin</span>
-                      <ChevronRight className="h-4 w-4" />
+                      <ChevronRight className="h-4 w-4 text-on-primary" />
                     </>
                   )}
                 </Button>
@@ -130,7 +130,7 @@ function LoginContent() {
                   <>
                     <GoogleIcon />
                     <span>Continue with Google</span>
-                    <ChevronRight className="h-4 w-4" />
+                    <ChevronRight className="h-4 w-4 text-on-primary" />
                   </>
                 )}
               </Button>
@@ -154,8 +154,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen w-full flex items-center justify-center bg-[#020617]">
-          <Loader2 className="h-8 w-8 animate-spin text-amber-500" />
+        <div className="min-h-screen w-full flex items-center justify-center bg-surface">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
         </div>
       }
     >
