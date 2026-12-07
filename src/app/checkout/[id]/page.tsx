@@ -20,6 +20,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import SquarePaymentForm from "@/components/checkout/SquarePaymentForm";
+import AvailabilityDatePicker from "@/components/rooms/AvailabilityDatePicker";
+import { formatShortDisplayDate } from "@/lib/services/searchUtils";
 import { formatCurrency } from "@/lib/utils";
 import type {
   ActiveSquarePublicConfig,
@@ -33,6 +35,8 @@ interface RoomSnapshot {
   image_url: string;
   price_per_night: number;
   category?: string;
+  min_nights?: number;
+  max_nights?: number;
 }
 
 interface AvailabilityResponse {
@@ -206,7 +210,6 @@ function CheckoutPageContent() {
   const { room, pricing, policy, square } = data;
   const currency = pricing.currency || "CAD";
   const isMultiNight = datesSelected && pricing.nights > 1;
-  const todayStr = new Date().toISOString().split("T")[0];
 
   return (
     <main className="min-h-screen bg-surface pt-28 pb-20 text-on-surface">
@@ -231,22 +234,28 @@ function CheckoutPageContent() {
           {/* Left Side: Stay Dates, Payment Plan & Square Checkout */}
           <div className="lg:col-span-8 space-y-6">
             {/* 1. Stay Details */}
-            <section className="bg-white rounded-3xl p-8 shadow-sm border border-slate-100">
-              <div className="flex items-center justify-between mb-8">
+            <section className="bg-surface-container-lowest rounded-md p-6 md:p-8 border border-outline-variant space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <div className="bg-amber-100 p-2 rounded-xl text-amber-700">
-                    <Calendar size={20} />
+                  <div className="bg-secondary-container p-2 rounded-sm text-secondary">
+                    <Calendar size={18} />
                   </div>
-                  <h2 className="text-xl font-bold tracking-tight">
-                    Stay Details
-                  </h2>
+                  <div>
+                    <h2 className="font-headline text-headline-md text-on-surface">
+                      Stay Dates
+                    </h2>
+                    <p className="font-label text-[10px] uppercase text-on-surface-variant">
+                      Check-in {formatHour(policy.checkinHour)} · Check-out{" "}
+                      {formatHour(policy.checkoutHour)} ({policy.timezone})
+                    </p>
+                  </div>
                 </div>
                 {datesSelected && !refreshing && (
                   <span
-                    className={`text-[10px] font-black uppercase tracking-widest px-3 py-1.5 rounded-full ${
+                    className={`font-label text-[10px] uppercase px-3 py-1 rounded-full border ${
                       data.available && !data.dateError
-                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                        : "bg-red-50 text-red-700 border border-red-200"
+                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                        : "bg-error-container text-on-error-container border-error/30"
                     }`}
                   >
                     {data.available && !data.dateError
@@ -256,56 +265,50 @@ function CheckoutPageContent() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 ml-1">
-                    Check-in Date
-                  </label>
-                  <input
-                    type="date"
-                    value={checkIn}
-                    min={todayStr}
-                    onChange={(e) => setCheckIn(e.target.value)}
-                    className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-amber-500 outline-none font-bold transition-all"
-                  />
-                  <p className="text-[11px] text-slate-400">
-                    Standard Check-in: {formatHour(policy.checkinHour)} (
-                    {policy.timezone})
+              {/* Selected Dates Summary Tiles */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-sm bg-surface-container-low border border-outline-variant px-4 py-3">
+                  <p className="font-label text-[10px] uppercase text-on-surface-variant">
+                    Check-In
+                  </p>
+                  <p className="font-body text-title-md text-primary mt-0.5 tabular-nums">
+                    {checkIn ? formatShortDisplayDate(checkIn) : "Select date"}
                   </p>
                 </div>
-                <div className="space-y-3">
-                  <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 ml-1">
-                    Check-out Date
-                  </label>
-                  <input
-                    type="date"
-                    value={checkOut}
-                    min={checkIn || todayStr}
-                    onChange={(e) => setCheckOut(e.target.value)}
-                    className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-amber-500 outline-none font-bold transition-all"
-                  />
-                  <p className="text-[11px] text-slate-400">
-                    Standard Check-out: {formatHour(policy.checkoutHour)}
+                <div className="rounded-sm bg-surface-container-low border border-outline-variant px-4 py-3">
+                  <p className="font-label text-[10px] uppercase text-on-surface-variant">
+                    Check-Out
+                  </p>
+                  <p className="font-body text-title-md text-primary mt-0.5 tabular-nums">
+                    {checkOut
+                      ? formatShortDisplayDate(checkOut)
+                      : "Select date"}
                   </p>
                 </div>
               </div>
 
-              {data.dateError && (
-                <div className="mt-6 flex items-center gap-3 rounded-2xl bg-red-50 border border-red-200 p-4 text-xs font-semibold text-red-700">
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                  <span>{data.dateError}</span>
-                </div>
-              )}
+              {/* Visual 2-Month Blocked-Date Calendar Picker */}
+              <div className="rounded-md border border-outline-variant bg-surface-bright p-4 md:p-5">
+                <AvailabilityDatePicker
+                  checkIn={checkIn}
+                  checkOut={checkOut}
+                  onChange={({ checkIn: nextIn, checkOut: nextOut }) => {
+                    setCheckIn(nextIn);
+                    setCheckOut(nextOut);
+                  }}
+                  blockedRanges={data.blockedRanges}
+                  nightlyRate={room.price_per_night}
+                  currency={currency}
+                  minNights={room.min_nights ?? 1}
+                  maxNights={room.max_nights ?? 60}
+                  monthsToShow={2}
+                />
+              </div>
 
-              {data.blockedRanges.length > 0 && (
-                <div className="mt-5 text-[11px] text-slate-500 bg-slate-50 rounded-xl p-3.5 border border-slate-100">
-                  <span className="font-bold text-slate-700">
-                    Upcoming reserved dates:{" "}
-                  </span>
-                  {data.blockedRanges
-                    .slice(0, 5)
-                    .map((r) => `${r.checkIn} → ${r.checkOut}`)
-                    .join(" • ")}
+              {data.dateError && (
+                <div className="flex items-center gap-3 rounded-sm bg-error-container border border-error/30 p-3.5 font-body text-body-sm text-on-error-container">
+                  <AlertTriangle className="h-4 w-4 text-error shrink-0" />
+                  <span>{data.dateError}</span>
                 </div>
               )}
             </section>

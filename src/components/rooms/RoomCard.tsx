@@ -7,11 +7,13 @@ import {
   ArrowUpRight,
   Camera,
   Compass,
+  CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 import type { SuiteRecord } from "@/lib/types/rooms";
 import { formatBedSummary } from "@/lib/services/roomUtils";
 
-type RoomCardInput = Pick<
+export type RoomCardInput = Pick<
   SuiteRecord,
   "id" | "name" | "price_per_night" | "category" | "image_url"
 > &
@@ -20,9 +22,20 @@ type RoomCardInput = Pick<
       SuiteRecord,
       "id" | "name" | "price_per_night" | "category" | "image_url"
     >
-  >;
+  > & {
+    available?: boolean;
+    unavailableReason?: string | null;
+    stayNights?: number;
+    stayTotalDollars?: number | null;
+  };
 
-export default function RoomCard({ room }: { room: RoomCardInput }) {
+export default function RoomCard({
+  room,
+  queryString,
+}: {
+  room: RoomCardInput;
+  queryString?: string;
+}) {
   const guestCapacity =
     room.capacity ??
     (room.max_adults ? room.max_adults + (room.max_children ?? 0) : 2);
@@ -32,10 +45,23 @@ export default function RoomCard({ room }: { room: RoomCardInput }) {
       : "1 King Bed";
   const sizeSqft = room.size_sqft && room.size_sqft > 0 ? room.size_sqft : 480;
   const photoCount = room.images?.length ?? 0;
-  const detailHref = `/rooms/${room.slug || room.id}`;
+  const baseHref = `/rooms/${room.slug || room.id}`;
+  const detailHref = queryString ? `${baseHref}?${queryString}` : baseHref;
+
+  const hasStayQuote =
+    typeof room.stayNights === "number" &&
+    room.stayNights > 0 &&
+    typeof room.stayTotalDollars === "number";
+  const isUnavailableForSearch = room.available === false;
 
   return (
-    <article className="group bg-surface-container-lowest border border-outline-variant hover:border-primary rounded-md overflow-hidden transition-colors duration-150 flex flex-col h-full">
+    <article
+      className={`group bg-surface-container-lowest border rounded-md overflow-hidden transition-colors duration-150 flex flex-col h-full ${
+        isUnavailableForSearch
+          ? "border-outline-variant/70 opacity-80"
+          : "border-outline-variant hover:border-primary"
+      }`}
+    >
       {/* Framed Image Section */}
       <Link
         href={detailHref}
@@ -106,6 +132,35 @@ export default function RoomCard({ room }: { room: RoomCardInput }) {
           )}
         </div>
 
+        {/* Live Search Availability & Stay Total */}
+        {hasStayQuote && (
+          <div
+            className={`rounded-sm px-3 py-2 border flex items-center justify-between gap-2 ${
+              isUnavailableForSearch
+                ? "bg-error-container/50 border-error/25 text-on-error-container"
+                : "bg-surface-container-low border-outline-variant text-primary"
+            }`}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              {isUnavailableForSearch ? (
+                <AlertCircle className="h-3.5 w-3.5 text-error shrink-0" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+              )}
+              <span className="font-label text-[10px] uppercase truncate">
+                {isUnavailableForSearch
+                  ? room.unavailableReason || "Unavailable for selected dates"
+                  : `Available · ${room.stayNights} ${room.stayNights === 1 ? "night" : "nights"}`}
+              </span>
+            </div>
+            {!isUnavailableForSearch && (
+              <span className="font-label text-label-sm uppercase text-primary tabular-nums shrink-0">
+                CA${room.stayTotalDollars?.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })} incl. tax
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Real Suite Specs */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5 border-y border-outline-variant/80">
           <div className="flex items-center gap-1.5 text-on-surface-variant">
@@ -137,9 +192,13 @@ export default function RoomCard({ room }: { room: RoomCardInput }) {
         {/* CTA Button */}
         <Link
           href={detailHref}
-          className="mt-auto inline-flex items-center justify-center gap-2 w-full rounded-full bg-primary hover:bg-primary-container text-on-primary py-2.5 px-5 font-body text-label-lg transition-colors duration-150"
+          className={`mt-auto inline-flex items-center justify-center gap-2 w-full rounded-full py-2.5 px-5 font-body text-label-lg transition-colors duration-150 ${
+            isUnavailableForSearch
+              ? "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:border-primary hover:text-primary"
+              : "bg-primary hover:bg-primary-container text-on-primary"
+          }`}
         >
-          <span>View Suite</span>
+          <span>{isUnavailableForSearch ? "View Other Dates" : "View Suite"}</span>
           <ArrowUpRight className="h-4 w-4" />
         </Link>
       </div>

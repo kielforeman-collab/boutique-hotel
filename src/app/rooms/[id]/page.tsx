@@ -11,6 +11,7 @@ import {
   Bath,
   BedDouble,
   Building2,
+  Calendar,
   CalendarClock,
   CheckCircle2,
   ChevronRight,
@@ -40,6 +41,10 @@ import {
   sqftToSqm,
 } from "@/lib/services/roomUtils";
 import {
+  formatShortDisplayDate,
+  type SimpleBlockedRange,
+} from "@/lib/services/searchUtils";
+import {
   AMENITY_GROUPS,
   AMENITY_MAP,
   type AmenityDefinition,
@@ -47,6 +52,7 @@ import {
   type SuiteRecord,
 } from "@/lib/types/rooms";
 import SuiteGalleryLightbox from "@/components/rooms/SuiteGalleryLightbox";
+import AvailabilityDatePicker from "@/components/rooms/AvailabilityDatePicker";
 
 const AMENITY_ICONS: Record<AmenityDefinition["icon"], LucideIcon> = {
   wifi: Wifi,
@@ -71,6 +77,24 @@ export default function RoomDetailsPage() {
   const [room, setRoom] = useState<SuiteRecord | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const [checkIn, setCheckIn] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const incoming = new URLSearchParams(window.location.search);
+    return incoming.get("checkIn") || incoming.get("checkin") || "";
+  });
+  const [checkOut, setCheckOut] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const incoming = new URLSearchParams(window.location.search);
+    return incoming.get("checkOut") || incoming.get("checkout") || "";
+  });
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [blockedRanges, setBlockedRanges] = useState<SimpleBlockedRange[]>([]);
+  const [availabilityChecking, setAvailabilityChecking] = useState(false);
+  const [dateAvailable, setDateAvailable] = useState<boolean | null>(null);
+  const [dateError, setDateError] = useState<string | null>(null);
+  const [stayTotalDollars, setStayTotalDollars] = useState<number | null>(null);
+  const [stayNights, setStayNights] = useState(0);
+
   useEffect(() => {
     async function fetchRoom() {
       if (!params.id) return;
@@ -85,6 +109,50 @@ export default function RoomDetailsPage() {
     }
     fetchRoom();
   }, [params.id]);
+
+  useEffect(() => {
+    if (!room?.id) return;
+    let active = true;
+    async function loadSuiteAvailability() {
+      setAvailabilityChecking(true);
+      try {
+        const qs = new URLSearchParams();
+        if (checkIn) qs.set("checkIn", checkIn);
+        if (checkOut) qs.set("checkOut", checkOut);
+        const res = await fetch(
+          `/api/rooms/${room!.id}/availability?${qs.toString()}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok || !active) return;
+        const json = await res.json();
+        if (!active) return;
+        setBlockedRanges(json.blockedRanges ?? []);
+        if (checkIn && checkOut) {
+          setDateAvailable(Boolean(json.available) && !json.dateError);
+          setDateError(json.dateError ?? null);
+          setStayNights(Number(json.pricing?.nights ?? 0));
+          setStayTotalDollars(
+            typeof json.pricing?.totalCents === "number"
+              ? Number((json.pricing.totalCents / 100).toFixed(2))
+              : null
+          );
+        } else {
+          setDateAvailable(null);
+          setDateError(null);
+          setStayNights(0);
+          setStayTotalDollars(null);
+        }
+      } catch {
+        // Non-blocking fallback
+      } finally {
+        if (active) setAvailabilityChecking(false);
+      }
+    }
+    void loadSuiteAvailability();
+    return () => {
+      active = false;
+    };
+  }, [room, checkIn, checkOut]);
 
   const groupedAmenities = useMemo(() => {
     if (!room) return [];
@@ -139,11 +207,13 @@ export default function RoomDetailsPage() {
     if (!room || room.status !== "active") return;
     const incoming = new URLSearchParams(window.location.search);
     const out = new URLSearchParams();
-    const checkIn = incoming.get("checkIn") || incoming.get("checkin");
-    const checkOut = incoming.get("checkOut") || incoming.get("checkout");
+    const finalCheckIn =
+      checkIn || incoming.get("checkIn") || incoming.get("checkin");
+    const finalCheckOut =
+      checkOut || incoming.get("checkOut") || incoming.get("checkout");
     const source = incoming.get("source");
-    if (checkIn) out.set("checkIn", checkIn);
-    if (checkOut) out.set("checkOut", checkOut);
+    if (finalCheckIn) out.set("checkIn", finalCheckIn);
+    if (finalCheckOut) out.set("checkOut", finalCheckOut);
     if (source) out.set("source", source);
     const qs = out.toString();
     router.push(qs ? `/checkout/${room.id}?${qs}` : `/checkout/${room.id}`);
@@ -401,7 +471,7 @@ export default function RoomDetailsPage() {
                 <SpecItem icon={Bath} title="Bathroom" value={bathSummary} />
               </div>
 
-              {/* Pricing & CTA */}
+              {/* Pricing, Stay Dates Picker & CTA */}
               <div className="space-y-5">
                 <div>
                   <p className="font-label text-label-sm text-on-surface-variant uppercase mb-1">
@@ -417,6 +487,96 @@ export default function RoomDetailsPage() {
                   </div>
                 </div>
 
+                {/* Inline Stay Dates Selector + Visual Blocked-Date Calendar */}
+                {isBookable && (
+                  <div className="space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => setCalendarOpen((v) => !v)}
+                      className="w-full rounded-sm border border-outline-variant bg-surface-container-low hover:border-primary px-4 py-3 text-left transition-colors flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Calendar className="h-4 w-4 text-secondary shrink-0" />
+                        <div className="min-w-0">
+                          <p className="font-label text-[10px] uppercase text-on-surface-variant">
+                            Check-In · Check-Out
+                          </p>
+                          <p className="font-body text-title-md text-on-surface truncate">
+                            {checkIn && checkOut
+                              ? `${formatShortDisplayDate(checkIn)} – ${formatShortDisplayDate(checkOut)}`
+                              : checkIn
+                                ? `${formatShortDisplayDate(checkIn)} – Pick check-out`
+                                : "Check available dates"}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-label text-[10px] uppercase text-secondary shrink-0">
+                        {calendarOpen ? "Hide" : "Calendar"}
+                      </span>
+                    </button>
+
+                    {calendarOpen && (
+                      <div className="rounded-md border border-outline-variant bg-surface-bright p-4">
+                        <AvailabilityDatePicker
+                          checkIn={checkIn}
+                          checkOut={checkOut}
+                          onChange={({ checkIn: nextIn, checkOut: nextOut }) => {
+                            setCheckIn(nextIn);
+                            setCheckOut(nextOut);
+                            if (nextIn && nextOut) {
+                              setCalendarOpen(false);
+                            }
+                          }}
+                          blockedRanges={blockedRanges}
+                          nightlyRate={room.price_per_night}
+                          minNights={room.min_nights}
+                          maxNights={room.max_nights}
+                          monthsToShow={1}
+                        />
+                      </div>
+                    )}
+
+                    {/* Live Stay Quote / Availability Status */}
+                    {checkIn && checkOut && (
+                      <div
+                        className={`rounded-sm border px-3.5 py-2.5 text-xs ${
+                          availabilityChecking
+                            ? "bg-surface-container-low border-outline-variant text-on-surface-variant"
+                            : dateAvailable
+                              ? "bg-surface-container-low border-outline-variant text-primary"
+                              : "bg-error-container border-error/30 text-on-error-container"
+                        }`}
+                      >
+                        {availabilityChecking ? (
+                          <span className="inline-flex items-center gap-2 font-label text-label-sm uppercase">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Checking live dates...
+                          </span>
+                        ) : dateAvailable && stayTotalDollars !== null ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-label text-label-sm uppercase">
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                              Available · {stayNights}{" "}
+                              {stayNights === 1 ? "night" : "nights"}
+                            </span>
+                            <span className="font-headline text-title-md text-primary tabular-nums">
+                              CA${stayTotalDollars.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              <span className="font-label text-[10px] uppercase text-on-surface-variant ml-1">
+                                incl. tax
+                              </span>
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 font-body text-body-sm">
+                            <AlertTriangle className="h-3.5 w-3.5 text-error shrink-0" />
+                            {dateError || "Selected dates are unavailable."}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {room.min_nights > 1 && (
                   <p className="font-body text-body-sm text-on-secondary-container bg-secondary-container/60 border border-secondary/25 rounded-sm px-3.5 py-2.5">
                     Minimum stay of {room.min_nights} nights applies to this
@@ -427,10 +587,15 @@ export default function RoomDetailsPage() {
                 {isBookable ? (
                   <button
                     type="button"
+                    disabled={Boolean(checkIn && checkOut && dateAvailable === false)}
                     onClick={handleBookingRedirect}
-                    className="w-full rounded-full bg-primary hover:bg-primary-container text-on-primary py-3.5 px-6 font-body text-label-lg transition-colors duration-150 flex items-center justify-center gap-2 group"
+                    className="w-full rounded-full bg-primary hover:bg-primary-container disabled:bg-surface-container-high disabled:text-on-surface-variant disabled:cursor-not-allowed text-on-primary py-3.5 px-6 font-body text-label-lg transition-colors duration-150 flex items-center justify-center gap-2 group"
                   >
-                    <span>Reserve This Suite</span>
+                    <span>
+                      {checkIn && checkOut && dateAvailable === false
+                        ? "Choose Different Dates"
+                        : "Reserve This Suite"}
+                    </span>
                     <ChevronRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
                   </button>
                 ) : (

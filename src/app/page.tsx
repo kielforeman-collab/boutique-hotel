@@ -6,6 +6,7 @@ import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import HotelGuide from "@/components/guide/HotelGuide";
 import HeroSection from "@/components/hero/HeroSection";
 import FeaturedRooms from "@/components/rooms/FeaturedRooms";
+import AvailabilitySearchBar from "@/components/rooms/AvailabilitySearchBar";
 
 export const dynamic = "force-dynamic";
 
@@ -21,13 +22,22 @@ export default async function Home() {
   const settings = await getPublicHotelSettings();
 
   return (
-    <div>
+    <div className="bg-surface">
       <HeroSection
         hotelName={settings.hotel_name}
         contactAddress={settings.contact_address}
         checkinHour={settings.checkin_hour}
         checkoutHour={settings.checkout_hour}
       />
+
+      {/* Global Live Availability Search Band */}
+      <section
+        aria-label="Search suite availability"
+        className="max-w-7xl mx-auto px-4 md:px-8 pb-12 md:pb-16"
+      >
+        <AvailabilitySearchBar redirectToRooms />
+      </section>
+
       <FeaturedRooms />
       <HotelGuide />
     </div>
