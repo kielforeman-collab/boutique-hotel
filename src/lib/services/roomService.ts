@@ -1,59 +1,32 @@
-import { supabase } from "@/lib/supabase";
-
 /**
  * Room mutations (create/delete) live in src/lib/services/adminRoomAction.ts (admin-verified Server Actions).
+ * Read helpers call /api/rooms so they work identically in both Supabase and Local Dev Mode.
  */
 
-/**
- * دالة لجلب كل الغرف من قاعدة البيانات
- * مرتبة من الأحدث للأقدم
- */
 export const getAllRooms = async () => {
-  try {
-    const { data, error } = await supabase
-      .from('rooms')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    return data;
-  } catch (error) {
-    console.error("Error fetching all rooms:", error);
-    throw error;
-  }
+  const res = await fetch("/api/rooms", { cache: "no-store" });
+  if (!res.ok) throw new Error("Failed to fetch rooms");
+  const json = await res.json();
+  return json.rooms ?? [];
 };
-// ضيف دي في ملف roomService.ts
+
 export const getRoomById = async (id: string) => {
   try {
-    const { data, error } = await supabase
-      .from('rooms')
-      .select('*')
-      .eq('id', id)
-      .single(); // هاتي سجل واحد بس
-
-    if (error) throw error;
-    return data;
+    const res = await fetch(`/api/rooms?id=${encodeURIComponent(id)}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return json.room ?? null;
   } catch (error) {
     console.error("Error fetching room details:", error);
     return null;
   }
 };
-/**
- * دالة لجلب الغرف المميزة فقط (Featured)
- * بنستخدمها عشان نعرضها في سيكشن خاص في الصفحة الرئيسية
- */
-export const getFeaturedRooms = async () => {
-  try {
-    const { data, error } = await supabase
-      .from('rooms')
-      .select('*')
-      .eq('is_featured', true) // الفلترة هنا
-      .order('created_at', { ascending: false });
 
-    if (error) throw error;
-    return data;
-  } catch (error) {
-    console.error("Error fetching featured rooms:", error);
-    throw error;
-  }
+export const getFeaturedRooms = async () => {
+  const res = await fetch("/api/rooms?featured=true", { cache: "no-store" });
+  if (!res.ok) throw new Error("Failed to fetch featured rooms");
+  const json = await res.json();
+  return json.rooms ?? [];
 };

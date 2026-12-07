@@ -3,7 +3,6 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { createClient } from "@/utils/supabase/client";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -64,7 +63,6 @@ function CheckoutPageContent() {
   const params = useParams();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const supabase = useMemo(() => createClient(), []);
 
   const roomId = params.id as string;
 
@@ -83,15 +81,18 @@ function CheckoutPageContent() {
   const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data: authData }) => {
-      setUser(
-        authData.user
-          ? { id: authData.user.id, email: authData.user.email }
-          : null
-      );
-      setAuthChecked(true);
-    });
-  }, [supabase]);
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((json) => {
+        setUser(
+          json?.user
+            ? { id: json.user.id, email: json.user.email ?? undefined }
+            : null
+        );
+      })
+      .catch(() => setUser(null))
+      .finally(() => setAuthChecked(true));
+  }, []);
 
   useEffect(() => {
     if (!roomId) return;

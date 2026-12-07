@@ -2,8 +2,27 @@
 
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  isLocalDevMode,
+  LOCAL_SESSION_COOKIE,
+} from "@/lib/localDevMode";
 
 export async function proxy(request: NextRequest) {
+  if (isLocalDevMode()) {
+    const localRole = request.cookies.get(LOCAL_SESSION_COOKIE)?.value;
+    if (request.nextUrl.pathname.startsWith("/admin")) {
+      if (localRole !== "admin") {
+        const loginUrl = new URL("/login", request.url);
+        loginUrl.searchParams.set(
+          "next",
+          `${request.nextUrl.pathname}${request.nextUrl.search}`
+        );
+        return NextResponse.redirect(loginUrl);
+      }
+    }
+    return NextResponse.next();
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 

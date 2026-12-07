@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { supabase } from '@/lib/supabase';
+import { getAllRooms } from '@/lib/services/roomService';
 import { deleteAdminRoom } from '@/lib/services/adminRoomAction';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -24,14 +24,13 @@ export default function AdminRoomsPage() {
   useEffect(() => {
     let active = true;
     async function loadRooms() {
-      const { data } = await supabase
-        .from('rooms')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (active) {
-        if (data) setRooms(data);
-        setLoading(false);
+      try {
+        const data = await getAllRooms();
+        if (active && Array.isArray(data)) {
+          setRooms(data);
+        }
+      } finally {
+        if (active) setLoading(false);
       }
     }
     void loadRooms();

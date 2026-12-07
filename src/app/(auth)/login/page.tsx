@@ -2,16 +2,17 @@
 
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
+import { localDevSignInAction } from "@/app/(auth)/login/actions";
 import { Button } from "@/components/ui/button";
-import { 
-  Loader2, 
-  Crown, 
-  ShieldCheck, 
+import {
+  Loader2,
+  Crown,
+  ShieldCheck,
   ChevronRight,
-  Star
+  User,
 } from "lucide-react";
 import Image from "next/image";
 
@@ -27,8 +28,18 @@ const GoogleIcon = () => (
 
 function LoginContent() {
   const [isLoading, setIsLoading] = useState(false);
+  const [localDevMode, setLocalDevMode] = useState(false);
   const searchParams = useSearchParams();
   const nextParam = searchParams.get("next");
+
+  useEffect(() => {
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.localDevMode) setLocalDevMode(true);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleGoogleLogin = async () => {
     setIsLoading(true);
@@ -50,6 +61,11 @@ function LoginContent() {
       console.error("Login error:", error);
       setIsLoading(false);
     }
+  };
+
+  const handleLocalSignIn = async (role: "admin" | "guest") => {
+    setIsLoading(true);
+    await localDevSignInAction(role, nextParam ?? undefined);
   };
 
   return (
@@ -110,27 +126,60 @@ function LoginContent() {
             <div className="text-center space-y-2">
               <h2 className="text-2xl font-medium text-white/90">Welcome Back</h2>
               <p className="text-slate-400 font-light text-sm leading-relaxed">
-                Sign in to access your premium dashboard and manage your bookings.
+                {localDevMode
+                  ? "Local Test Mode active — sign in instantly without Supabase or Google OAuth."
+                  : "Sign in to access your premium dashboard and manage your bookings."}
               </p>
             </div>
 
-            {/* 3. زر جوجل */}
-            <div className="space-y-4">
-              <Button
-                onClick={handleGoogleLogin}
-                disabled={isLoading}
-                className="w-full h-14 bg-white hover:bg-slate-50 text-slate-900 rounded-xl flex items-center justify-center gap-3 transition-all duration-300 shadow-lg shadow-black/20 group/btn border-b-4 border-slate-200 active:border-b-0 active:translate-y-1"
-              >
-                {isLoading ? (
-                  <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
-                ) : (
-                  <>
-                    <GoogleIcon />
-                    <span className="font-bold tracking-tight text-sm">Continue with Google</span>
-                    <ChevronRight className="h-4 w-4 text-slate-300 group-hover/btn:translate-x-1 transition-transform" />
-                  </>
-                )}
-              </Button>
+            {/* 3. زر الدخول */}
+            <div className="space-y-3">
+              {localDevMode ? (
+                <>
+                  <Button
+                    type="button"
+                    onClick={() => handleLocalSignIn("admin")}
+                    disabled={isLoading}
+                    className="w-full h-14 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl flex items-center justify-center gap-3 font-black text-sm shadow-lg"
+                  >
+                    {isLoading ? (
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                    ) : (
+                      <>
+                        <ShieldCheck className="h-5 w-5" />
+                        <span>Sign in as Local Admin</span>
+                        <ChevronRight className="h-4 w-4" />
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => handleLocalSignIn("guest")}
+                    disabled={isLoading}
+                    className="w-full h-14 bg-white hover:bg-slate-100 text-slate-900 rounded-xl flex items-center justify-center gap-3 font-bold text-sm shadow-lg"
+                  >
+                    <User className="h-5 w-5 text-slate-600" />
+                    <span>Sign in as Local Guest</span>
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  onClick={handleGoogleLogin}
+                  disabled={isLoading}
+                  className="w-full h-14 bg-white hover:bg-slate-50 text-slate-900 rounded-xl flex items-center justify-center gap-3 transition-all duration-300 shadow-lg shadow-black/20 group/btn border-b-4 border-slate-200 active:border-b-0 active:translate-y-1"
+                >
+                  {isLoading ? (
+                    <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+                  ) : (
+                    <>
+                      <GoogleIcon />
+                      <span className="font-bold tracking-tight text-sm">Continue with Google</span>
+                      <ChevronRight className="h-4 w-4 text-slate-300 group-hover/btn:translate-x-1 transition-transform" />
+                    </>
+                  )}
+                </Button>
+              )}
             </div>
 
             {/* 4. قسم الحماية (Footer Badge) */}

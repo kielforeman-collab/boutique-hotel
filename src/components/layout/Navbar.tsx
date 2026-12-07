@@ -1,12 +1,14 @@
 /** @format */
 
 import { createClient } from "@/utils/supabase/server";
+import { isLocalDevMode } from "@/lib/localDevMode";
 import NavbarClient from "./NavbarClient"; // استدعاء الملف الجديد
 
 export default async function Navbar() {
   if (
-    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    !isLocalDevMode() &&
+    (!process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
   ) {
     return <NavbarClient user={null} isAdmin={false} />;
   }

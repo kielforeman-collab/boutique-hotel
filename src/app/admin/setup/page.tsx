@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/utils/supabase/server";
+import { isLocalDevMode } from "@/lib/localDevMode";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { getSetupDiagnostics } from "@/lib/services/setupAction";
 import SetupWizardClient from "@/components/admin/SetupWizardClient";
@@ -9,8 +10,9 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminSetupPage() {
   if (
-    !process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+    !isLocalDevMode() &&
+    (!process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
   ) {
     redirect("/setup");
   }

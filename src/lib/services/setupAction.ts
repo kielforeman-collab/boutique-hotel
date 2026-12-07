@@ -8,6 +8,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { Client as PgClient } from "pg";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { isLocalDevMode } from "@/lib/localDevMode";
 import {
   HOTEL_SETTINGS_CACHE_TAG,
   extractActiveSquarePublicConfig,
@@ -118,6 +119,7 @@ function getLast4Hint(secret: string): string {
 export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
   await requireAdmin();
 
+  const localMode = isLocalDevMode();
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const hasSupabaseUrl = Boolean(
     supabaseUrl && !supabaseUrl.includes("placeholder")
@@ -145,7 +147,7 @@ export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
 
   let sampleRoomId: string | null = null;
 
-  if (hasSupabaseUrl && hasServiceRoleKey) {
+  if (localMode || (hasSupabaseUrl && hasServiceRoleKey)) {
     try {
       const admin = createAdminClient();
       const [
