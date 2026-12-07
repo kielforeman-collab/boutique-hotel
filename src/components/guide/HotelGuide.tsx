@@ -35,7 +35,7 @@ const GUIDE_ITEMS: GuideItem[] = [
   },
   {
     title: "Private Transfers",
-    description: "Luxury chauffeured service to and from Cairo International Airport.",
+    description: "Luxury chauffeured service to and from Vancouver International Airport (YVR).",
     time: "On Demand",
     icon: <Car size={32} strokeWidth={1.5} />,
     tag: "Transport"

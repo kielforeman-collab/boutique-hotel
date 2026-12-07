@@ -4,14 +4,30 @@ import { ArrowRight, MousePointerClick } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
-export default function HeroSection() {
+interface HeroSectionProps {
+  hotelName?: string;
+  contactAddress?: string;
+  checkinHour?: number;
+  checkoutHour?: number;
+}
+
+function formatHour(hour: number): string {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+export default function HeroSection({
+  hotelName = "LuxeStay",
+  contactAddress = "Vancouver, BC, Canada",
+  checkinHour = 14,
+  checkoutHour = 12,
+}: HeroSectionProps) {
   return (
     <section className="relative h-screen min-h-[800px] w-full flex items-center justify-center overflow-hidden bg-zinc-950">
       {/* Background Image with subtle zoom & overlay */}
       <div className="absolute inset-0 z-0">
        <Image
             src="/images/HeroSection.avif" 
-            alt="LuxeStay Luxury Suite"
+            alt={`${hotelName} Luxury Suite`}
             fill 
             priority 
             className="object-cover brightness-[0.65] scale-105 animate-slow-pan"
@@ -34,7 +50,7 @@ export default function HeroSection() {
 
         {/* Main Headline - Refined & Not Overly Huge */}
         <h1 className="text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-light text-white tracking-tight leading-[0.9] mb-8 md:mb-12 opacity-0 animate-fade-in-up" style={{ animationDelay: "0.5s" }}>
-          LuxeStay
+          {hotelName}
           <span className="block mt-2 md:mt-4 text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-extralight italic text-amber-100/90">
             Where Luxury Meets Serenity
           </span>
@@ -42,7 +58,7 @@ export default function HeroSection() {
 
         {/* Short, emotional description */}
         <p className="max-w-2xl mx-auto text-base md:text-lg text-zinc-300/90 font-light leading-relaxed mb-10 md:mb-16 opacity-0 animate-fade-in-up" style={{ animationDelay: "0.7s" }}>
-          Discover meticulously designed suites in the heart of Cairo, crafted for those who seek refined comfort, impeccable service, and unforgettable moments.
+          Discover meticulously designed suites in the heart of {contactAddress}, crafted for those who seek refined comfort, impeccable service, and unforgettable moments.
         </p>
 
         {/* Primary CTAs - Prominent & Contrasting */}
@@ -72,15 +88,15 @@ export default function HeroSection() {
         <div className="flex gap-12 lg:gap-20">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-amber-300/70 mb-1">Check-in</p>
-            <p className="font-medium">After 14:00</p>
+            <p className="font-medium">After {formatHour(checkinHour)}</p>
           </div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-amber-300/70 mb-1">Check-out</p>
-            <p className="font-medium">Before 12:00</p>
+            <p className="font-medium">Before {formatHour(checkoutHour)}</p>
           </div>
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-amber-300/70 mb-1">Location</p>
-            <p className="font-medium">Downtown Cairo</p>
+            <p className="font-medium">{contactAddress}</p>
           </div>
         </div>
 

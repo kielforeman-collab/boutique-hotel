@@ -87,7 +87,7 @@ ON CONFLICT (id) DO NOTHING;
 CREATE TABLE IF NOT EXISTS public.hotel_settings (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   currency TEXT NOT NULL DEFAULT 'CAD',
-  timezone TEXT NOT NULL DEFAULT 'America/Toronto',
+  timezone TEXT NOT NULL DEFAULT 'America/Vancouver',
   checkin_hour INTEGER NOT NULL DEFAULT 14 CHECK (checkin_hour BETWEEN 0 AND 23),
   checkout_hour INTEGER NOT NULL DEFAULT 12 CHECK (checkout_hour BETWEEN 0 AND 23),
   free_cancellation_hours INTEGER NOT NULL DEFAULT 24 CHECK (free_cancellation_hours >= 0),
@@ -95,9 +95,9 @@ CREATE TABLE IF NOT EXISTS public.hotel_settings (
   require_one_night_deposit BOOLEAN NOT NULL DEFAULT TRUE,
   allow_full_payment_at_checkout BOOLEAN NOT NULL DEFAULT TRUE,
   tax_and_fee_items JSONB NOT NULL DEFAULT '[
-    {"id":"gst","name":"GST/HST","rate":0.05,"kind":"tax","active":true},
-    {"id":"lodging","name":"Lodging Tax","rate":0.08,"kind":"tax","active":true},
-    {"id":"facility","name":"Facility Fee","rate":0.02,"kind":"fee","active":true}
+    {"id":"gst","name":"GST","rate":0.05,"kind":"tax","active":true},
+    {"id":"pst","name":"BC PST","rate":0.08,"kind":"tax","active":true},
+    {"id":"mrdt","name":"Municipal & Regional District Tax","rate":0.03,"kind":"tax","active":true}
   ]'::jsonb,
   -- Payment method toggles
   enable_web_payments_sdk BOOLEAN NOT NULL DEFAULT TRUE,
@@ -116,9 +116,9 @@ CREATE TABLE IF NOT EXISTS public.hotel_settings (
   -- Hotel branding & footer contact info (editable in /admin/settings)
   hotel_name TEXT NOT NULL DEFAULT 'LuxeStay',
   hotel_tagline TEXT NOT NULL DEFAULT 'An intimate boutique sanctuary where timeless luxury meets effortless modern comfort.',
-  contact_phone TEXT NOT NULL DEFAULT '+1 (416) 555-0199',
+  contact_phone TEXT NOT NULL DEFAULT '+1 (604) 555-0199',
   contact_email TEXT NOT NULL DEFAULT 'concierge@luxestay.ca',
-  contact_address TEXT NOT NULL DEFAULT 'Toronto, Ontario, Canada',
+  contact_address TEXT NOT NULL DEFAULT 'Vancouver, BC, Canada',
   -- Masked last-4 hints for admin GUI display (never contains raw secrets)
   secret_hints JSONB NOT NULL DEFAULT '{}'::jsonb,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -129,9 +129,9 @@ CREATE TABLE IF NOT EXISTS public.hotel_settings (
 ALTER TABLE public.hotel_settings
   ADD COLUMN IF NOT EXISTS hotel_name TEXT NOT NULL DEFAULT 'LuxeStay',
   ADD COLUMN IF NOT EXISTS hotel_tagline TEXT NOT NULL DEFAULT 'An intimate boutique sanctuary where timeless luxury meets effortless modern comfort.',
-  ADD COLUMN IF NOT EXISTS contact_phone TEXT NOT NULL DEFAULT '+1 (416) 555-0199',
+  ADD COLUMN IF NOT EXISTS contact_phone TEXT NOT NULL DEFAULT '+1 (604) 555-0199',
   ADD COLUMN IF NOT EXISTS contact_email TEXT NOT NULL DEFAULT 'concierge@luxestay.ca',
-  ADD COLUMN IF NOT EXISTS contact_address TEXT NOT NULL DEFAULT 'Toronto, Ontario, Canada';
+  ADD COLUMN IF NOT EXISTS contact_address TEXT NOT NULL DEFAULT 'Vancouver, BC, Canada';
 
 INSERT INTO public.hotel_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 

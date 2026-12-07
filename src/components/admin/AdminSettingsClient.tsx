@@ -635,11 +635,11 @@ export default function AdminSettingsClient({
                     }
                     className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold"
                   >
-                    <option value="America/Toronto">
-                      America/Toronto (ET — ON/QC)
-                    </option>
                     <option value="America/Vancouver">
                       America/Vancouver (PT — BC)
+                    </option>
+                    <option value="America/Toronto">
+                      America/Toronto (ET — ON/QC)
                     </option>
                     <option value="America/Edmonton">
                       America/Edmonton (MT — AB)
@@ -1049,7 +1049,7 @@ export default function AdminSettingsClient({
                     contact_address: e.target.value,
                   }))
                 }
-                placeholder="Toronto, Ontario, Canada"
+                placeholder="Vancouver, BC, Canada"
                 className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium outline-none focus:ring-2 focus:ring-amber-500"
               />
             </div>
@@ -1064,7 +1064,7 @@ export default function AdminSettingsClient({
                 onChange={(e) =>
                   setSettings((p) => ({ ...p, contact_phone: e.target.value }))
                 }
-                placeholder="+1 (416) 555-0199"
+                placeholder="+1 (604) 555-0199"
                 className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium outline-none focus:ring-2 focus:ring-amber-500"
               />
             </div>

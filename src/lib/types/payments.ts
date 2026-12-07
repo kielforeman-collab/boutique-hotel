@@ -143,13 +143,13 @@ export interface BookingRefundRecord {
 }
 
 export const DEFAULT_TAX_AND_FEE_ITEMS: TaxAndFeeItem[] = [
-  { id: "gst", name: "GST/HST", rate: 0.05, kind: "tax", active: true },
-  { id: "lodging", name: "Lodging Tax", rate: 0.08, kind: "tax", active: true },
+  { id: "gst", name: "GST", rate: 0.05, kind: "tax", active: true },
+  { id: "pst", name: "BC PST", rate: 0.08, kind: "tax", active: true },
   {
-    id: "facility",
-    name: "Facility Fee",
-    rate: 0.02,
-    kind: "fee",
+    id: "mrdt",
+    name: "Municipal & Regional District Tax",
+    rate: 0.03,
+    kind: "tax",
     active: true,
   },
 ];
@@ -158,11 +158,11 @@ export const DEFAULT_HOTEL_SETTINGS: PublicHotelSettings = {
   hotel_name: "LuxeStay",
   hotel_tagline:
     "An intimate boutique sanctuary where timeless luxury meets effortless modern comfort.",
-  contact_phone: "+1 (416) 555-0199",
+  contact_phone: "+1 (604) 555-0199",
   contact_email: "concierge@luxestay.ca",
-  contact_address: "Toronto, Ontario, Canada",
+  contact_address: "Vancouver, BC, Canada",
   currency: "CAD",
-  timezone: "America/Toronto",
+  timezone: "America/Vancouver",
   checkin_hour: 14,
   checkout_hour: 12,
   free_cancellation_hours: 24,
@@ -189,6 +189,21 @@ export const CANADIAN_PROVINCE_TAX_PRESETS: Record<
   string,
   { label: string; timezone: string; items: TaxAndFeeItem[] }
 > = {
+  BC: {
+    label: "British Columbia (5% GST + 8% PST + 3% MRDT)",
+    timezone: "America/Vancouver",
+    items: [
+      { id: "gst", name: "GST", rate: 0.05, kind: "tax", active: true },
+      { id: "pst", name: "BC PST", rate: 0.08, kind: "tax", active: true },
+      {
+        id: "mrdt",
+        name: "Municipal & Regional District Tax",
+        rate: 0.03,
+        kind: "tax",
+        active: true,
+      },
+    ],
+  },
   ON: {
     label: "Ontario (13% HST + 4% MAT)",
     timezone: "America/Toronto",
@@ -206,21 +221,6 @@ export const CANADIAN_PROVINCE_TAX_PRESETS: Record<
         name: "Boutique Facility Fee",
         rate: 0.02,
         kind: "fee",
-        active: true,
-      },
-    ],
-  },
-  BC: {
-    label: "British Columbia (5% GST + 8% PST + 3% MRDT)",
-    timezone: "America/Vancouver",
-    items: [
-      { id: "gst", name: "GST", rate: 0.05, kind: "tax", active: true },
-      { id: "pst", name: "BC PST", rate: 0.08, kind: "tax", active: true },
-      {
-        id: "mrdt",
-        name: "Municipal & Regional District Tax",
-        rate: 0.03,
-        kind: "tax",
         active: true,
       },
     ],

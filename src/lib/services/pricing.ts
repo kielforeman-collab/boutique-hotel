@@ -260,7 +260,7 @@ export function calculateRefundEligibility(
   const checkInTimestamp = getZonedCheckInDate(
     booking.check_in.slice(0, 10),
     settings.checkin_hour ?? 14,
-    settings.timezone || "America/Toronto"
+    settings.timezone || "America/Vancouver"
   );
 
   const hoursUntilCheckIn =
