@@ -48,7 +48,7 @@ export default async function AdminHousekeepingPage() {
     admin
       .from("bookings")
       .select(
-        "id, room_id, confirmation_code, guest_name, guest_email, estimated_arrival_time, special_requests, check_in, check_out, status"
+        "id, room_id, confirmation_code, guest_name, guest_email, estimated_arrival_time, special_requests, pre_checkin_completed_at, valet_vehicle_plate, pillow_preference, welcome_beverage, pre_checkin_notes, check_in, check_out, status"
       )
       .in("status", ["confirmed", "checked_in"]),
     admin
@@ -105,6 +105,15 @@ export default async function AdminHousekeepingPage() {
       ? String(b.estimated_arrival_time)
       : null,
     special_requests: b.special_requests ? String(b.special_requests) : null,
+    pre_checkin_completed_at: b.pre_checkin_completed_at
+      ? String(b.pre_checkin_completed_at)
+      : null,
+    valet_vehicle_plate: b.valet_vehicle_plate
+      ? String(b.valet_vehicle_plate)
+      : null,
+    pillow_preference: b.pillow_preference ? String(b.pillow_preference) : null,
+    welcome_beverage: b.welcome_beverage ? String(b.welcome_beverage) : null,
+    pre_checkin_notes: b.pre_checkin_notes ? String(b.pre_checkin_notes) : null,
     check_in: String(b.check_in),
     check_out: String(b.check_out),
     status: String(b.status),

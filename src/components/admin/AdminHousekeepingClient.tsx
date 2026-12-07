@@ -25,6 +25,7 @@ import {
   triggerDailyHousekeepingDigest,
   updateRoomHousekeeping,
 } from "@/lib/services/adminHousekeepingAction";
+import { formatPreCheckinChips } from "@/lib/services/preCheckinUtils";
 import type {
   EmailLogRecord,
   HousekeepingBoardItem,
@@ -631,6 +632,34 @@ export default function AdminHousekeepingClient({
                           Send Pre-Arrival
                         </button>
                       </div>
+                      {item.arrivingGuest.preCheckinCompletedAt && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 font-label text-[10px] uppercase">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Pre-Checked In
+                          </span>
+                          {formatPreCheckinChips({
+                            pillowPreference:
+                              item.arrivingGuest.pillowPreference,
+                            welcomeBeverage:
+                              item.arrivingGuest.welcomeBeverage,
+                            valetVehiclePlate:
+                              item.arrivingGuest.valetVehiclePlate,
+                          }).map((chip) => (
+                            <span
+                              key={chip}
+                              className="rounded-full bg-surface-container-lowest border border-outline-variant px-2 py-0.5 font-label text-[10px] uppercase text-primary"
+                            >
+                              {chip}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {item.arrivingGuest.preCheckinNotes && (
+                        <p className="text-xs text-primary bg-surface-container-lowest border border-outline-variant px-2.5 py-1.5 rounded-sm">
+                          Pre-Arrival Note: {item.arrivingGuest.preCheckinNotes}
+                        </p>
+                      )}
                       {item.arrivingGuest.specialRequests && (
                         <p className="text-xs text-secondary bg-secondary-container/40 px-2.5 py-1.5 rounded-sm">
                           Guest Note: {item.arrivingGuest.specialRequests}

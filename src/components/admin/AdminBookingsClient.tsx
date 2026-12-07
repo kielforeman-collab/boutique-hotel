@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { adminRefundBooking } from "@/lib/services/bookingAction";
 import { transitionBookingStatus } from "@/lib/services/adminCalendarAction";
 import { triggerBookingEmail } from "@/lib/services/adminHousekeepingAction";
+import { formatPreCheckinChips } from "@/lib/services/preCheckinUtils";
 import { formatCurrency } from "@/lib/utils";
 import type {
   BookingPaymentRecord,
@@ -40,6 +41,11 @@ export interface AdminBookingItem {
   guest_phone?: string;
   estimated_arrival_time?: string;
   special_requests?: string;
+  pre_checkin_completed_at?: string | null;
+  valet_vehicle_plate?: string;
+  pillow_preference?: string;
+  welcome_beverage?: string;
+  pre_checkin_notes?: string;
   source_name: string;
   source_color: string;
   room_name: string;
@@ -344,6 +350,25 @@ export default function AdminBookingsClient({
                           ? ` · ETA: ${b.estimated_arrival_time}`
                           : ""}
                       </p>
+                      {b.pre_checkin_completed_at && (
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                          <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                            Pre-Checked In
+                          </span>
+                          {formatPreCheckinChips({
+                            pillowPreference: b.pillow_preference,
+                            welcomeBeverage: b.welcome_beverage,
+                            valetVehiclePlate: b.valet_vehicle_plate,
+                          }).map((chip) => (
+                            <span
+                              key={chip}
+                              className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200"
+                            >
+                              {chip}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {b.special_requests && (
                         <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 mt-1">
                           <span className="font-bold text-slate-700">

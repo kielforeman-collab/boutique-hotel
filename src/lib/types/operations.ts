@@ -66,6 +66,11 @@ export interface HousekeepingBoardItem {
     eta: string;
     specialRequests: string;
     status: string;
+    preCheckinCompletedAt?: string | null;
+    valetVehiclePlate?: string;
+    pillowPreference?: string;
+    welcomeBeverage?: string;
+    preCheckinNotes?: string;
   } | null;
   departingGuest: {
     bookingId: string;

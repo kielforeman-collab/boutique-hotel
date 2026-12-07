@@ -27,6 +27,11 @@ export interface RawHousekeepingBooking {
   guest_email?: string | null;
   estimated_arrival_time?: string | null;
   special_requests?: string | null;
+  pre_checkin_completed_at?: string | null;
+  valet_vehicle_plate?: string | null;
+  pillow_preference?: string | null;
+  welcome_beverage?: string | null;
+  pre_checkin_notes?: string | null;
   check_in: string;
   check_out: string;
   status: string;
@@ -174,6 +179,13 @@ export function computeDailyHousekeepingBoard(params: {
             eta: String(arriving.estimated_arrival_time || ""),
             specialRequests: String(arriving.special_requests || ""),
             status: String(arriving.status),
+            preCheckinCompletedAt: arriving.pre_checkin_completed_at
+              ? String(arriving.pre_checkin_completed_at)
+              : null,
+            valetVehiclePlate: String(arriving.valet_vehicle_plate || ""),
+            pillowPreference: String(arriving.pillow_preference || ""),
+            welcomeBeverage: String(arriving.welcome_beverage || ""),
+            preCheckinNotes: String(arriving.pre_checkin_notes || ""),
           }
         : null,
       departingGuest: departing

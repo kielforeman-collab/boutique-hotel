@@ -80,6 +80,19 @@ export default async function AdminBookingsPage() {
           ? String(b.estimated_arrival_time)
           : "",
         special_requests: b.special_requests ? String(b.special_requests) : "",
+        pre_checkin_completed_at: b.pre_checkin_completed_at
+          ? String(b.pre_checkin_completed_at)
+          : null,
+        valet_vehicle_plate: b.valet_vehicle_plate
+          ? String(b.valet_vehicle_plate)
+          : "",
+        pillow_preference: b.pillow_preference
+          ? String(b.pillow_preference)
+          : "",
+        welcome_beverage: b.welcome_beverage ? String(b.welcome_beverage) : "",
+        pre_checkin_notes: b.pre_checkin_notes
+          ? String(b.pre_checkin_notes)
+          : "",
         source_name: source?.name || "Direct Website",
         source_color: source?.color_hex || "#d97706",
         room_name: room?.name || "Heritage Suite",

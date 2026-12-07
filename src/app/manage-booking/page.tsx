@@ -25,6 +25,7 @@ import { cancelBooking } from "@/lib/services/bookingAction";
 import { formatCurrency } from "@/lib/utils";
 import RescheduleBookingPanel from "@/components/bookings/RescheduleBookingPanel";
 import WriteReviewPanel from "@/components/bookings/WriteReviewPanel";
+import PreArrivalCheckInPanel from "@/components/bookings/PreArrivalCheckInPanel";
 import type { PricingLineItem, RefundEligibility } from "@/lib/types/payments";
 
 interface ManagedBooking {
@@ -37,6 +38,11 @@ interface ManagedBooking {
   guest_count_children: number;
   estimated_arrival_time: string;
   special_requests: string;
+  pre_checkin_completed_at?: string | null;
+  valet_vehicle_plate?: string;
+  pillow_preference?: string;
+  welcome_beverage?: string;
+  pre_checkin_notes?: string;
   check_in: string;
   check_out: string;
   nights: number;
@@ -597,9 +603,26 @@ function ManageBookingContent() {
                 </Link>
               </div>
 
-              {/* Actions: Pay Balance / Cancel Reservation */}
+              {/* Actions: Pre-Arrival Check-In, Pay Balance, Reschedule & Cancel */}
               {result.booking.status === "confirmed" && (
                 <div className="space-y-4">
+                  <PreArrivalCheckInPanel
+                    bookingId={result.booking.id}
+                    guestToken={result.guestToken}
+                    initialCompletedAt={result.booking.pre_checkin_completed_at}
+                    initialEta={result.booking.estimated_arrival_time}
+                    initialPlate={result.booking.valet_vehicle_plate}
+                    initialPillow={result.booking.pillow_preference}
+                    initialBeverage={result.booking.welcome_beverage}
+                    initialNotes={result.booking.pre_checkin_notes}
+                    onCompleted={() =>
+                      void runLookup(
+                        result.booking.confirmation_code,
+                        result.booking.guest_email
+                      )
+                    }
+                  />
+
                   <div className="flex flex-wrap items-center gap-3">
                     {result.booking.remaining_balance_cents > 0 &&
                       result.policy.enableGuestBalanceLinks && (

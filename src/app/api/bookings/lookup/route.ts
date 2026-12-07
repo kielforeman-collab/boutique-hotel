@@ -237,6 +237,13 @@ export async function POST(request: NextRequest) {
         guest_count_children: Number(match.guest_count_children ?? 0),
         estimated_arrival_time: String(match.estimated_arrival_time || ""),
         special_requests: String(match.special_requests || ""),
+        pre_checkin_completed_at: match.pre_checkin_completed_at
+          ? String(match.pre_checkin_completed_at)
+          : null,
+        valet_vehicle_plate: String(match.valet_vehicle_plate || ""),
+        pillow_preference: String(match.pillow_preference || ""),
+        welcome_beverage: String(match.welcome_beverage || ""),
+        pre_checkin_notes: String(match.pre_checkin_notes || ""),
         check_in: String(match.check_in).slice(0, 10),
         check_out: String(match.check_out).slice(0, 10),
         nights: Number(match.nights || 1),
