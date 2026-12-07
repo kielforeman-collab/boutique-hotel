@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
+  CalendarRange,
   ChevronDown,
   ChevronUp,
   Copy,
@@ -10,21 +11,30 @@ import {
   ExternalLink,
   Link2,
   Loader2,
+  LogIn,
+  LogOut,
   RotateCcw,
   Search,
+  UserX,
 } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { adminRefundBooking } from "@/lib/services/bookingAction";
+import { transitionBookingStatus } from "@/lib/services/adminCalendarAction";
 import { formatCurrency } from "@/lib/utils";
 import type {
   BookingPaymentRecord,
   BookingRefundRecord,
 } from "@/lib/types/payments";
+import type { BookingLifecycleStatus } from "@/lib/types/pms";
 
 export interface AdminBookingItem {
   id: string;
   user_id: string;
+  guest_name: string;
   guest_email: string;
+  source_name: string;
+  source_color: string;
   room_name: string;
   check_in: string;
   check_out: string;
@@ -48,8 +58,10 @@ export default function AdminBookingsClient({
   const [bookings, setBookings] = useState<AdminBookingItem[]>(initialBookings);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [stayStatusFilter, setStayStatusFilter] = useState("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [linkLoadingId, setLinkLoadingId] = useState<string | null>(null);
+  const [statusLoadingId, setStatusLoadingId] = useState<string | null>(null);
   const [generatedLinks, setGeneratedLinks] = useState<Record<string, string>>(
     {}
   );
@@ -68,14 +80,52 @@ export default function AdminBookingsClient({
       if (statusFilter !== "all" && b.payment_status !== statusFilter) {
         return false;
       }
+      if (stayStatusFilter !== "all" && b.status !== stayStatusFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         b.id.toLowerCase().includes(q) ||
+        b.guest_name.toLowerCase().includes(q) ||
         b.guest_email.toLowerCase().includes(q) ||
+        b.source_name.toLowerCase().includes(q) ||
         b.room_name.toLowerCase().includes(q)
       );
     });
-  }, [bookings, search, statusFilter]);
+  }, [bookings, search, statusFilter, stayStatusFilter]);
+
+  const handleQuickTransition = async (
+    booking: AdminBookingItem,
+    nextStatus: BookingLifecycleStatus
+  ) => {
+    if (
+      nextStatus === "no_show" &&
+      !confirm(
+        `Mark ${booking.guest_name} as No-Show? This retains the 1-night deposit and releases remaining nights back to inventory.`
+      )
+    ) {
+      return;
+    }
+    try {
+      setStatusLoadingId(booking.id);
+      const res = await transitionBookingStatus({
+        bookingId: booking.id,
+        nextStatus,
+      });
+      if (!res.success) {
+        toast.error(res.error || "Could not update stay status.");
+        return;
+      }
+      setBookings((prev) =>
+        prev.map((item) =>
+          item.id === booking.id ? { ...item, status: nextStatus } : item
+        )
+      );
+      toast.success(`Updated status to ${nextStatus.replace(/_/g, " ")}.`);
+    } finally {
+      setStatusLoadingId(null);
+    }
+  };
 
   const handleGenerateBalanceLink = async (booking: AdminBookingItem) => {
     try {
@@ -161,14 +211,26 @@ export default function AdminBookingsClient({
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-20">
-      <div>
-        <h1 className="text-3xl font-black tracking-tight text-slate-900">
-          Bookings & Square Ledger
-        </h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Inspect deposit/balance payments, generate shareable Square Payment
-          Links, and issue full or partial override refunds.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-black tracking-tight text-slate-900">
+            Bookings & Square Ledger
+          </h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Manage guest check-ins, no-shows, booking sources, Square Payment
+            Links, and full or partial override refunds.
+          </p>
+        </div>
+        <Link href="/admin/calendar">
+          <Button
+            type="button"
+            variant="outline"
+            className="rounded-2xl font-bold border-slate-200 bg-white hover:bg-slate-900 hover:text-white"
+          >
+            <CalendarRange className="h-4 w-4 mr-2" />
+            Open Tape Chart
+          </Button>
+        </Link>
       </div>
 
       {/* Filters */}
@@ -179,10 +241,24 @@ export default function AdminBookingsClient({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by ref, guest email, or suite..."
+            placeholder="Search by ref, guest name/email, source, or suite..."
             className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-white text-sm font-medium outline-none focus:ring-2 focus:ring-amber-500"
           />
         </div>
+        <select
+          value={stayStatusFilter}
+          onChange={(e) => setStayStatusFilter(e.target.value)}
+          className="px-4 py-3 rounded-2xl border border-slate-200 bg-white text-sm font-bold text-slate-700"
+        >
+          <option value="all">All Stay Statuses</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="checked_in">Checked In</option>
+          <option value="checked_out">Checked Out</option>
+          <option value="no_show">No-Show</option>
+          <option value="pending_payment">Pending Hold</option>
+          <option value="cancelled">Cancelled</option>
+          <option value="expired">Expired</option>
+        </select>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -218,6 +294,7 @@ export default function AdminBookingsClient({
               );
               const isExpanded = expandedId === b.id;
               const generatedLink = generatedLinks[b.id];
+              const isStatusBusy = statusLoadingId === b.id;
 
               return (
                 <div key={b.id} className="p-6 space-y-4">
@@ -228,10 +305,17 @@ export default function AdminBookingsClient({
                           {b.id.slice(0, 8).toUpperCase()}
                         </span>
                         <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full bg-slate-900 text-white">
-                          {b.status}
+                          {b.status.replace(/_/g, " ")}
                         </span>
                         <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
                           {b.payment_status.replace(/_/g, " ")}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: b.source_color }}
+                          />
+                          {b.source_name}
                         </span>
                       </div>
                       <h3 className="text-base font-bold text-slate-900">
@@ -239,7 +323,13 @@ export default function AdminBookingsClient({
                         {b.check_out.slice(0, 10)} ({b.nights}n)
                       </h3>
                       <p className="text-xs text-slate-500">
-                        Guest: <span className="font-semibold">{b.guest_email}</span>
+                        Guest:{" "}
+                        <span className="font-semibold text-slate-700">
+                          {b.guest_name}
+                        </span>
+                        {b.guest_email && b.guest_email !== b.guest_name
+                          ? ` (${b.guest_email})`
+                          : ""}
                       </p>
                     </div>
 
@@ -251,12 +341,14 @@ export default function AdminBookingsClient({
                         <p className="text-sm font-black text-emerald-700">
                           Paid {formatCurrency(b.amount_paid_cents, b.currency)}
                         </p>
-                        {remainingCents > 0 && b.status === "confirmed" && (
-                          <p className="text-xs font-bold text-amber-700">
-                            Balance{" "}
-                            {formatCurrency(remainingCents, b.currency)}
-                          </p>
-                        )}
+                        {remainingCents > 0 &&
+                          (b.status === "confirmed" ||
+                            b.status === "checked_in") && (
+                            <p className="text-xs font-bold text-amber-700">
+                              Balance{" "}
+                              {formatCurrency(remainingCents, b.currency)}
+                            </p>
+                          )}
                         {b.amount_refunded_cents > 0 && (
                           <p className="text-xs font-bold text-blue-600">
                             Refunded{" "}
@@ -266,22 +358,69 @@ export default function AdminBookingsClient({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {remainingCents > 0 && b.status === "confirmed" && (
+                        {b.status === "confirmed" && (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={isStatusBusy}
+                              onClick={() =>
+                                handleQuickTransition(b, "checked_in")
+                              }
+                              className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold"
+                            >
+                              <LogIn className="h-3.5 w-3.5 mr-1" />
+                              Check In
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={isStatusBusy}
+                              onClick={() =>
+                                handleQuickTransition(b, "no_show")
+                              }
+                              className="rounded-xl text-xs font-bold border-rose-200 text-rose-700 hover:bg-rose-50"
+                            >
+                              <UserX className="h-3.5 w-3.5 mr-1" />
+                              No-Show
+                            </Button>
+                          </>
+                        )}
+
+                        {b.status === "checked_in" && (
                           <Button
                             type="button"
                             size="sm"
-                            disabled={linkLoadingId === b.id}
-                            onClick={() => handleGenerateBalanceLink(b)}
-                            className="bg-amber-500 hover:bg-slate-950 text-white rounded-xl text-xs font-bold"
+                            disabled={isStatusBusy}
+                            onClick={() =>
+                              handleQuickTransition(b, "checked_out")
+                            }
+                            className="bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold"
                           >
-                            {linkLoadingId === b.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                            ) : (
-                              <Link2 className="h-3.5 w-3.5 mr-1.5" />
-                            )}
-                            Balance Link
+                            <LogOut className="h-3.5 w-3.5 mr-1" />
+                            Check Out
                           </Button>
                         )}
+
+                        {remainingCents > 0 &&
+                          (b.status === "confirmed" ||
+                            b.status === "checked_in") && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={linkLoadingId === b.id}
+                              onClick={() => handleGenerateBalanceLink(b)}
+                              className="bg-amber-500 hover:bg-slate-950 text-white rounded-xl text-xs font-bold"
+                            >
+                              {linkLoadingId === b.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                              ) : (
+                                <Link2 className="h-3.5 w-3.5 mr-1.5" />
+                              )}
+                              Balance Link
+                            </Button>
+                          )}
 
                         {refundableCents > 0 && (
                           <Button

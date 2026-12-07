@@ -9,10 +9,18 @@ import Link from "next/link";
 import { 
   Loader2, ArrowLeft, Users, BedDouble, Maximize, 
   Wifi, Coffee, Tv, Wind, ShieldCheck, ChevronRight, Star,
-  CheckCircle2, Sparkles
+  CheckCircle2, Sparkles, Link2, type LucideIcon
 } from "lucide-react";
 
 // تعريف الـ Type لضمان Clean Code
+interface ConnectedRoomInfo {
+  id: string;
+  name: string;
+  category: string;
+  price_per_night: number;
+  connection_note: string;
+}
+
 interface Room {
   id: string;
   name: string;
@@ -20,6 +28,7 @@ interface Room {
   category: string;
   price_per_night: number;
   description?: string;
+  connected_rooms?: ConnectedRoomInfo[];
 }
 
 export default function RoomDetailsPage() {
@@ -98,7 +107,7 @@ export default function RoomDetailsPage() {
               <div className="space-y-4">
                 <h3 className="text-2xl font-serif font-bold">The Royal Experience</h3>
                 <p className="text-slate-500 leading-relaxed text-lg italic">
-                  "{room.description || "Step into a world where elegance meets comfort. Every detail of this suite is meticulously crafted to provide an unparalleled sanctuary for our most discerning guests."}"
+                  &ldquo;{room.description || "Step into a world where elegance meets comfort. Every detail of this suite is meticulously crafted to provide an unparalleled sanctuary for our most discerning guests."}&rdquo;
                 </p>
               </div>
 
@@ -109,6 +118,36 @@ export default function RoomDetailsPage() {
                 <AmenityDetail icon={Wind} label="Pure Air System" />
                 <AmenityDetail icon={Tv} label="Cinema Display" />
               </div>
+
+              {room.connected_rooms && room.connected_rooms.length > 0 && (
+                <div className="pt-6 border-t border-slate-100 space-y-3">
+                  <div className="flex items-center gap-2 text-amber-700">
+                    <Link2 size={15} />
+                    <span className="text-[11px] font-black uppercase tracking-widest">
+                      Adjoining Suites Available
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {room.connected_rooms.map((conn) => (
+                      <Link
+                        key={conn.id}
+                        href={`/rooms/${conn.id}`}
+                        className="flex items-center justify-between p-4 rounded-2xl bg-amber-50/70 border border-amber-100 hover:border-amber-300 transition-all group"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-slate-900 group-hover:text-amber-700">
+                            {conn.name}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {conn.connection_note} · CA${conn.price_per_night}/night
+                          </p>
+                        </div>
+                        <ChevronRight className="h-4 w-4 text-amber-600 group-hover:translate-x-0.5 transition-transform" />
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 
@@ -172,7 +211,7 @@ export default function RoomDetailsPage() {
 
 // --- مكونات فرعية احترافية (Sub-components) ---
 
-function SpecItem({ icon: Icon, label }: { icon: any, label: string }) {
+function SpecItem({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
   return (
     <div className="flex flex-col gap-1">
       <Icon className="h-4 w-4 text-amber-600" strokeWidth={2.5} />
@@ -181,7 +220,7 @@ function SpecItem({ icon: Icon, label }: { icon: any, label: string }) {
   );
 }
 
-function AmenityDetail({ icon: Icon, label }: { icon: any, label: string }) {
+function AmenityDetail({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
   return (
     <div className="flex flex-col items-center p-6 bg-slate-50/50 rounded-2xl border border-slate-100 group hover:bg-white hover:shadow-md transition-all">
       <Icon className="h-6 w-6 text-slate-900 mb-3" strokeWidth={1.5} />
@@ -190,7 +229,7 @@ function AmenityDetail({ icon: Icon, label }: { icon: any, label: string }) {
   );
 }
 
-function Benefit({ icon: Icon, text }: { icon: any, text: string }) {
+function Benefit({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
   return (
     <div className="flex items-center gap-3 text-slate-400">
       <Icon size={14} className="text-emerald-500" />

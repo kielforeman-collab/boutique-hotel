@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { 
   LayoutDashboard, 
   BedDouble, 
+  CalendarRange,
   CalendarCheck, 
   Users, 
   UserCog, 
@@ -17,6 +18,7 @@ import {
 const adminLinks = [
   { href: '/admin/setup', label: 'Setup Wizard', icon: Rocket },
   { href: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/admin/calendar', label: 'Calendar', icon: CalendarRange },
   { href: '/admin/rooms', label: 'Rooms', icon: BedDouble },
   { href: '/admin/bookings', label: 'Bookings', icon: CalendarCheck },
   { href: '/admin/users', label: 'Users', icon: Users },

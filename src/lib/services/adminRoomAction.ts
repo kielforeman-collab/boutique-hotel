@@ -146,12 +146,95 @@ export async function deleteAdminRoom(roomId: string) {
     revalidatePath("/");
     revalidatePath("/rooms");
     revalidatePath("/admin/rooms");
+    revalidatePath("/admin/calendar");
 
     return { success: true };
   } catch (err) {
     return {
       success: false,
       error: err instanceof Error ? err.message : "Failed to delete suite.",
+    };
+  }
+}
+
+const UpdateRoomConnectionsSchema = z.object({
+  roomId: z.string().uuid("Valid suite ID is required."),
+  connectedRoomIds: z.array(z.string().uuid()).max(20),
+  connectionNote: z
+    .string()
+    .trim()
+    .max(120)
+    .default("Connecting interior door"),
+});
+
+/**
+ * Updates bidirectional adjoining/connected room links for a suite.
+ */
+export async function updateRoomConnections(input: unknown) {
+  try {
+    await requireAdmin();
+    const parsed = UpdateRoomConnectionsSchema.safeParse(input);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error:
+          parsed.error.issues[0]?.message || "Invalid room connection payload.",
+      };
+    }
+
+    const { roomId, connectionNote } = parsed.data;
+    const uniqueTargets = Array.from(
+      new Set(parsed.data.connectedRoomIds.filter((id) => id !== roomId))
+    );
+
+    const admin = createAdminClient();
+
+    // Remove existing links touching roomId (both directions)
+    await admin.from("room_connections").delete().eq("room_id", roomId);
+    await admin
+      .from("room_connections")
+      .delete()
+      .eq("connected_room_id", roomId);
+
+    if (uniqueTargets.length > 0) {
+      const pairs = uniqueTargets.flatMap((targetId) => [
+        {
+          room_id: roomId,
+          connected_room_id: targetId,
+          connection_note: connectionNote || "Connecting interior door",
+        },
+        {
+          room_id: targetId,
+          connected_room_id: roomId,
+          connection_note: connectionNote || "Connecting interior door",
+        },
+      ]);
+
+      const { error: insertErr } = await admin
+        .from("room_connections")
+        .upsert(pairs, { onConflict: "room_id,connected_room_id" });
+
+      if (insertErr) {
+        return { success: false, error: insertErr.message };
+      }
+    }
+
+    revalidatePath("/admin/rooms");
+    revalidatePath("/admin/calendar");
+    revalidatePath("/rooms");
+    revalidatePath(`/rooms/${roomId}`);
+    for (const targetId of uniqueTargets) {
+      revalidatePath(`/rooms/${targetId}`);
+    }
+
+    return { success: true, connectedRoomIds: uniqueTargets };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to update adjoining suites.",
     };
   }
 }

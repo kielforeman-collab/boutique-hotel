@@ -32,15 +32,21 @@ export default async function AdminBookingsPage() {
     admin
       .from("bookings")
       .select(
-        "*, rooms(name), booking_payments(*), booking_refunds(*)"
+        "*, rooms(name), booking_sources(name, color_hex), booking_payments(*), booking_refunds(*)"
       )
       .order("created_at", { ascending: false }),
     admin.auth.admin.listUsers({ perPage: 500 }),
   ]);
 
   const emailMap = new Map<string, string>();
+  const nameMap = new Map<string, string>();
   for (const u of usersList?.users ?? []) {
     if (u.id && u.email) emailMap.set(u.id, u.email);
+    const fullName =
+      typeof u.user_metadata?.full_name === "string"
+        ? u.user_metadata.full_name
+        : "";
+    if (u.id && fullName) nameMap.set(u.id, fullName);
   }
 
   const items: AdminBookingItem[] = (bookings ?? []).map(
@@ -49,10 +55,25 @@ export default async function AdminBookingsPage() {
         Number(b.amount_total_cents || 0) ||
         Math.round(Number(b.total_price || 0) * 100);
       const room = b.rooms as { name?: string } | null | undefined;
+      const source = b.booking_sources as
+        | { name?: string; color_hex?: string }
+        | null
+        | undefined;
+      const userId = b.user_id ? String(b.user_id) : "";
+      const guestEmail =
+        String(b.guest_email || "") ||
+        (userId ? emailMap.get(userId) || userId.slice(0, 8) : "Walk-in / Desk");
+      const guestName =
+        String(b.guest_name || "") ||
+        (userId ? nameMap.get(userId) || "" : "") ||
+        guestEmail;
       return {
         id: String(b.id),
-        user_id: String(b.user_id),
-        guest_email: emailMap.get(String(b.user_id)) || String(b.user_id).slice(0, 8),
+        user_id: userId,
+        guest_name: guestName,
+        guest_email: guestEmail,
+        source_name: source?.name || "Direct Website",
+        source_color: source?.color_hex || "#d97706",
         room_name: room?.name || "Luxury Suite",
         check_in: String(b.check_in),
         check_out: String(b.check_out),
