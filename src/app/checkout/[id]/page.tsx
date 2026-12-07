@@ -17,6 +17,10 @@ import {
   Sparkles,
   LogIn,
   User,
+  Tag,
+  Gift,
+  Check,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -35,6 +39,10 @@ import type {
   PaymentPlan,
   StayPricingBreakdown,
 } from "@/lib/types/payments";
+import type {
+  DynamicPricingSummary,
+  StayAddonRecord,
+} from "@/lib/types/revenue";
 
 interface RoomSnapshot {
   id: string;
@@ -55,6 +63,8 @@ interface AvailabilityResponse {
   dateError: string | null;
   blockedRanges: Array<{ checkIn: string; checkOut: string }>;
   pricing: StayPricingBreakdown;
+  dynamicPricing?: DynamicPricingSummary;
+  availableAddons?: StayAddonRecord[];
   policy: {
     currency: string;
     timezone: string;
@@ -107,11 +117,39 @@ function CheckoutPageContent() {
   );
   const [specialRequests, setSpecialRequests] = useState("");
 
+  // Promo code & curated stay add-ons
+  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromoCode, setAppliedPromoCode] = useState("");
+  const addonQueryKey = selectedAddonIds.join(",");
+
   const [data, setData] = useState<AvailabilityResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [redirectingHosted, setRedirectingHosted] = useState(false);
   const [user, setUser] = useState<{ id: string; email?: string } | null>(null);
+
+  const toggleAddon = (addonId: string) => {
+    setSelectedAddonIds((prev) =>
+      prev.includes(addonId)
+        ? prev.filter((id) => id !== addonId)
+        : [...prev, addonId]
+    );
+  };
+
+  const handleApplyPromo = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = promoInput.trim().toUpperCase();
+    setAppliedPromoCode(cleaned);
+    if (!cleaned) {
+      toast.info("Promo code cleared.");
+    }
+  };
+
+  const handleClearPromo = () => {
+    setPromoInput("");
+    setAppliedPromoCode("");
+  };
 
   useEffect(() => {
     fetch("/api/auth/session", { cache: "no-store" })
@@ -141,6 +179,8 @@ function CheckoutPageContent() {
         if (checkIn) qs.set("checkIn", checkIn);
         if (checkOut) qs.set("checkOut", checkOut);
         qs.set("paymentPlan", paymentPlan);
+        if (appliedPromoCode) qs.set("promoCode", appliedPromoCode);
+        if (addonQueryKey) qs.set("addons", addonQueryKey);
 
         const res = await fetch(
           `/api/rooms/${roomId}/availability?${qs.toString()}`,
@@ -177,7 +217,7 @@ function CheckoutPageContent() {
     return () => {
       active = false;
     };
-  }, [roomId, checkIn, checkOut, paymentPlan]);
+  }, [roomId, checkIn, checkOut, paymentPlan, appliedPromoCode, addonQueryKey]);
 
   const guestDetailsPayload = useMemo<GuestDetailsInput>(
     () => ({
@@ -258,6 +298,10 @@ function CheckoutPageContent() {
 
     try {
       setRedirectingHosted(true);
+      const validPromo =
+        appliedPromoCode && !data.dynamicPricing?.promoError
+          ? appliedPromoCode
+          : undefined;
       const res = await fetch("/api/payments/square/checkout-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -267,6 +311,8 @@ function CheckoutPageContent() {
           checkOut,
           paymentPlan: data.pricing.paymentPlan,
           bookingSourceCode,
+          promoCode: validPromo,
+          addonIds: selectedAddonIds,
           guestDetails: guestValidation.data,
         }),
       });
@@ -289,6 +335,12 @@ function CheckoutPageContent() {
   if (!data?.room) return <ErrorState />;
 
   const { room, pricing, policy, square } = data;
+  const dynamicPricing = data.dynamicPricing;
+  const availableAddons = data.availableAddons ?? [];
+  const validPromoForCharge =
+    appliedPromoCode && !dynamicPricing?.promoError
+      ? appliedPromoCode
+      : undefined;
   const currency = pricing.currency || "CAD";
   const isMultiNight = datesSelected && pricing.nights > 1;
 
@@ -566,6 +618,99 @@ function CheckoutPageContent() {
               )}
             </section>
 
+            {/* 2b. Curated Stay Add-Ons */}
+            {availableAddons.length > 0 && (
+              <section className="bg-surface-container-lowest rounded-md p-6 md:p-8 border border-outline-variant space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="bg-secondary-container p-2 rounded-sm text-secondary">
+                      <Gift size={18} />
+                    </div>
+                    <div>
+                      <h2 className="font-headline text-headline-md text-on-surface">
+                        Curated Stay Enhancements
+                      </h2>
+                      <p className="font-body text-body-sm text-on-surface-variant">
+                        Personalize your arrival with private transfers, late
+                        departure, or in-suite offerings.
+                      </p>
+                    </div>
+                  </div>
+                  {selectedAddonIds.length > 0 && (
+                    <span className="font-label text-[10px] uppercase px-2.5 py-1 rounded-full bg-secondary-container text-on-secondary-container">
+                      {selectedAddonIds.length} Selected
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {availableAddons.map((addon) => {
+                    const isSelected = selectedAddonIds.includes(addon.id);
+                    const unitLabel =
+                      addon.pricing_mode === "per_night"
+                        ? "/ night"
+                        : "/ stay";
+                    const estimatedTotal =
+                      addon.pricing_mode === "per_night" && datesSelected
+                        ? addon.price_cents * pricing.nights
+                        : addon.price_cents;
+
+                    return (
+                      <button
+                        key={addon.id}
+                        type="button"
+                        onClick={() => toggleAddon(addon.id)}
+                        className={`text-left p-4 rounded-md border transition-all flex flex-col justify-between gap-3 ${
+                          isSelected
+                            ? "border-primary bg-surface-container-low ring-1 ring-primary"
+                            : "border-outline-variant bg-surface-bright hover:border-primary/60"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="space-y-1">
+                            <p className="font-body text-title-md text-on-surface">
+                              {addon.name}
+                            </p>
+                            {addon.description && (
+                              <p className="font-body text-body-sm text-on-surface-variant leading-snug">
+                                {addon.description}
+                              </p>
+                            )}
+                          </div>
+                          <span
+                            className={`w-5 h-5 rounded-sm border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                              isSelected
+                                ? "bg-primary border-primary text-on-primary"
+                                : "border-outline bg-surface-container-lowest"
+                            }`}
+                          >
+                            {isSelected && <Check className="w-3.5 h-3.5" />}
+                          </span>
+                        </div>
+
+                        <div className="flex items-baseline justify-between pt-2 border-t border-outline-variant/60">
+                          <span className="font-label text-label-sm uppercase text-primary tabular-nums">
+                            +{formatCurrency(addon.price_cents, currency)}{" "}
+                            <span className="text-on-surface-variant">
+                              {unitLabel}
+                            </span>
+                          </span>
+                          {isSelected &&
+                            addon.pricing_mode === "per_night" &&
+                            datesSelected &&
+                            pricing.nights > 1 && (
+                              <span className="font-label text-[10px] uppercase text-secondary tabular-nums">
+                                {formatCurrency(estimatedTotal, currency)} total
+                              </span>
+                            )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* 3. Deposit vs Full Stay Choice (shown for multi-night stays) */}
             {isMultiNight &&
               policy.requireOneNightDeposit &&
@@ -742,6 +887,8 @@ function CheckoutPageContent() {
                       checkOut={checkOut}
                       paymentPlan={pricing.paymentPlan}
                       bookingSourceCode={bookingSourceCode}
+                      promoCode={validPromoForCharge}
+                      addonIds={selectedAddonIds}
                       guestDetails={
                         guestValidation.success
                           ? guestValidation.data
@@ -828,7 +975,7 @@ function CheckoutPageContent() {
 
           {/* Right Side: Itemized CAD Order Summary */}
           <div className="lg:col-span-4">
-            <div className="bg-white rounded-[2.5rem] shadow-xl shadow-slate-200/50 border border-slate-100 overflow-hidden sticky top-28">
+            <div className="bg-surface-container-lowest rounded-md border border-outline-variant overflow-hidden sticky top-28">
               <div className="relative h-48 w-full">
                 <Image
                   src={room.image_url}
@@ -836,86 +983,190 @@ function CheckoutPageContent() {
                   fill
                   className="object-cover"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/65 to-transparent" />
-                <div className="absolute bottom-4 left-6 text-white">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-amber-400 mb-1">
-                    {room.category || "Luxury Suite"}
+                <div className="absolute inset-0 bg-gradient-to-t from-primary/85 via-primary/25 to-transparent" />
+                <div className="absolute bottom-4 left-6 text-on-primary">
+                  <p className="font-label text-[10px] uppercase tracking-widest text-secondary-container mb-1">
+                    {room.category || "Boutique Suite"}
                   </p>
-                  <h3 className="text-xl font-bold font-serif">{room.name}</h3>
+                  <h3 className="font-headline text-headline-md text-on-primary">
+                    {room.name}
+                  </h3>
                 </div>
               </div>
 
-              <div className="p-8 space-y-6">
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-slate-400 font-medium">
-                    Nightly Rate (Incl. Taxes)
-                  </span>
-                  <span className="font-bold">
-                    {formatCurrency(pricing.nightlyRateCents, currency)}
-                  </span>
+              <div className="p-6 space-y-5">
+                <div className="space-y-2">
+                  <div className="flex justify-between items-center font-body text-body-md">
+                    <span className="text-on-surface-variant">
+                      Avg. Nightly Rate
+                    </span>
+                    <span className="font-semibold text-on-surface tabular-nums">
+                      {formatCurrency(pricing.nightlyRateCents, currency)}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between items-center font-body text-body-md">
+                    <span className="text-on-surface-variant">Duration</span>
+                    <span className="font-semibold text-on-surface tabular-nums">
+                      {datesSelected
+                        ? `${pricing.nights} ${pricing.nights === 1 ? "Night" : "Nights"}`
+                        : "Select dates"}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-slate-400 font-medium">Duration</span>
-                  <span className="font-bold">
-                    {datesSelected
-                      ? `${pricing.nights} ${pricing.nights === 1 ? "Night" : "Nights"}`
-                      : "Select dates"}
-                  </span>
+                {/* Applied Dynamic Rate Rules */}
+                {datesSelected &&
+                  dynamicPricing &&
+                  dynamicPricing.appliedRateRules.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {dynamicPricing.appliedRateRules.map((ruleName) => (
+                        <span
+                          key={ruleName}
+                          className="inline-flex items-center gap-1 rounded-full bg-surface-container-low border border-outline-variant px-2.5 py-0.5 font-label text-[10px] uppercase text-primary"
+                        >
+                          <Sparkles className="h-3 w-3 text-secondary" />
+                          {ruleName}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                {/* Promo Code Input */}
+                <div className="pt-4 border-t border-outline-variant space-y-2.5">
+                  <label
+                    htmlFor="promo-code-input"
+                    className="font-label text-[10px] uppercase text-on-surface-variant flex items-center gap-1.5"
+                  >
+                    <Tag className="h-3.5 w-3.5 text-secondary" />
+                    Promo Code
+                  </label>
+
+                  <form onSubmit={handleApplyPromo} className="flex gap-2">
+                    <input
+                      id="promo-code-input"
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      placeholder="e.g. DIRECT10"
+                      maxLength={32}
+                      className="flex-1 min-w-0 rounded-sm border border-outline-variant bg-surface-bright px-3 py-2 font-label text-label-sm uppercase text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="submit"
+                      disabled={refreshing}
+                      className="rounded-sm bg-primary hover:bg-primary-container text-on-primary px-3.5 py-2 font-label text-[11px] uppercase transition-colors disabled:opacity-50"
+                    >
+                      Apply
+                    </button>
+                  </form>
+
+                  {dynamicPricing?.promoCode &&
+                    dynamicPricing.discountCents > 0 && (
+                      <div className="flex items-center justify-between gap-2 rounded-sm bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-900">
+                        <div className="min-w-0">
+                          <p className="font-label text-[10px] uppercase font-semibold truncate">
+                            {dynamicPricing.promoCode} Applied
+                          </p>
+                          <p className="font-body text-[11px] text-emerald-800">
+                            Saved{" "}
+                            {formatCurrency(
+                              dynamicPricing.discountCents,
+                              currency
+                            )}{" "}
+                            ({dynamicPricing.promoLabel})
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleClearPromo}
+                          aria-label="Remove promo code"
+                          className="p-1 text-emerald-700 hover:text-emerald-950"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+
+                  {appliedPromoCode && dynamicPricing?.promoError && (
+                    <div className="flex items-center justify-between gap-2 rounded-sm bg-error-container border border-error/30 px-3 py-2 text-xs text-on-error-container">
+                      <span className="font-body leading-snug">
+                        {dynamicPricing.promoError}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleClearPromo}
+                        aria-label="Clear invalid promo code"
+                        className="p-1 text-error hover:text-on-error-container shrink-0"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {/* Itemized Inclusive Tax & Fee Line Items */}
-                <div className="pt-4 border-t border-slate-100 space-y-2.5">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                    Price Breakdown (Taxes & Fees Included)
+                {/* Itemized Inclusive Tax, Add-On & Discount Breakdown */}
+                <div className="pt-4 border-t border-outline-variant space-y-2.5">
+                  <p className="font-label text-[10px] uppercase text-on-surface-variant">
+                    Price Breakdown (Taxes &amp; Fees Included)
                   </p>
                   {pricing.stayLineItems.map((line) => (
                     <div
                       key={line.id}
-                      className="flex justify-between items-center text-xs"
+                      className="flex justify-between items-center font-body text-body-sm gap-2"
                     >
-                      <span className="text-slate-500">
+                      <span className="text-on-surface-variant">
                         {line.name}
                         {line.rate !== undefined
                           ? ` (${Number((line.rate * 100).toFixed(3))}%)`
                           : ""}
                       </span>
-                      <span className="font-semibold text-slate-800">
+                      <span className="font-medium text-on-surface tabular-nums shrink-0">
                         {formatCurrency(line.amountCents, currency)}
                       </span>
                     </div>
                   ))}
+                  {dynamicPricing && dynamicPricing.discountCents > 0 && (
+                    <div className="flex justify-between items-center font-body text-body-sm text-emerald-700 gap-2 pt-1">
+                      <span>
+                        Promo Savings ({dynamicPricing.promoCode})
+                      </span>
+                      <span className="font-semibold tabular-nums shrink-0">
+                        -{formatCurrency(dynamicPricing.discountCents, currency)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                <div className="h-[1px] bg-slate-100 w-full" />
+                <div className="h-[1px] bg-outline-variant w-full" />
 
-                <div className="space-y-2">
+                <div className="space-y-3">
                   <div className="flex justify-between items-baseline">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                    <span className="font-label text-[10px] uppercase text-on-surface-variant">
                       Stay Total ({currency})
                     </span>
-                    <span className="text-xl font-black text-slate-900">
+                    <span className="font-headline text-headline-md text-primary tabular-nums">
                       {formatCurrency(pricing.totalCents, currency)}
                     </span>
                   </div>
 
-                  <div className="rounded-2xl bg-amber-50/70 border border-amber-200/70 p-4 space-y-1.5">
+                  <div className="rounded-md bg-secondary-container/50 border border-secondary/30 p-4 space-y-1.5">
                     <div className="flex justify-between items-baseline">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-amber-800">
+                      <span className="font-label text-[10px] uppercase text-on-secondary-container">
                         Due Today (
                         {pricing.paymentPlan === "full"
                           ? "Full Stay"
                           : "1-Night Deposit"}
                         )
                       </span>
-                      <span className="text-2xl font-black text-slate-950">
+                      <span className="font-headline text-headline-md text-primary tabular-nums">
                         {formatCurrency(pricing.chargeNowCents, currency)}
                       </span>
                     </div>
                     {pricing.remainingBalanceCents > 0 && (
-                      <div className="flex justify-between items-center text-xs text-amber-900/80 pt-1 border-t border-amber-200/50">
+                      <div className="flex justify-between items-center font-body text-body-sm text-on-secondary-container/80 pt-1.5 border-t border-secondary/20">
                         <span>Remaining Balance</span>
-                        <span className="font-bold">
+                        <span className="font-semibold tabular-nums">
                           {formatCurrency(
                             pricing.remainingBalanceCents,
                             currency
@@ -926,12 +1177,12 @@ function CheckoutPageContent() {
                   </div>
                 </div>
 
-                <div className="space-y-2.5 pt-1">
-                  <div className="flex items-center gap-2 text-[10px] font-bold uppercase text-emerald-600 tracking-tighter">
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center gap-2 font-label text-[10px] uppercase text-emerald-700">
                     <CheckCircle size={14} /> Free cancellation until{" "}
                     {policy.freeCancellationHours}h before check-in
                   </div>
-                  <div className="flex items-center gap-2 text-[10px] font-bold uppercase text-slate-400 tracking-tighter">
+                  <div className="flex items-center gap-2 font-label text-[10px] uppercase text-on-surface-variant">
                     <ShieldCheck size={14} /> Official Square Receipt Emailed
                     Instantly
                   </div>

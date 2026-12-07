@@ -26,6 +26,9 @@ interface LocalDbSchema {
   room_connections: Array<Record<string, unknown>>;
   channel_connections: Array<Record<string, unknown>>;
   channel_sync_logs: Array<Record<string, unknown>>;
+  rate_rules: Array<Record<string, unknown>>;
+  promo_codes: Array<Record<string, unknown>>;
+  stay_addons: Array<Record<string, unknown>>;
 }
 
 type TableName = keyof LocalDbSchema;
@@ -368,6 +371,110 @@ function createInitialDb(): LocalDbSchema {
     room_connections: [],
     channel_connections: [],
     channel_sync_logs: [],
+    rate_rules: [
+      {
+        id: "44444444-4444-4444-8444-444444444401",
+        name: "Weekend Rate (Fri–Sat +15%)",
+        room_id: null,
+        rule_type: "weekend",
+        adjustment_type: "percent",
+        adjustment_value: 15,
+        start_date: null,
+        end_date: null,
+        days_of_week: [5, 6],
+        min_nights: 1,
+        priority: 10,
+        is_active: true,
+        created_at: now,
+      },
+      {
+        id: "44444444-4444-4444-8444-444444444402",
+        name: "Extended Stay 4+ Nights (-10%)",
+        room_id: null,
+        rule_type: "los_discount",
+        adjustment_type: "percent",
+        adjustment_value: 10,
+        start_date: null,
+        end_date: null,
+        days_of_week: [],
+        min_nights: 4,
+        priority: 5,
+        is_active: true,
+        created_at: now,
+      },
+    ],
+    promo_codes: [
+      {
+        id: "55555555-5555-4555-8555-555555555501",
+        code: "DIRECT10",
+        description: "10% off direct Pender & Silk bookings",
+        discount_type: "percent",
+        discount_value: 10,
+        min_nights: 1,
+        valid_from: null,
+        valid_to: null,
+        max_uses: null,
+        times_used: 0,
+        is_active: true,
+        created_at: now,
+      },
+      {
+        id: "55555555-5555-4555-8555-555555555502",
+        code: "PENDER50",
+        description: "CA$50 off stays of 2 or more nights",
+        discount_type: "fixed_cents",
+        discount_value: 5000,
+        min_nights: 2,
+        valid_from: null,
+        valid_to: null,
+        max_uses: 100,
+        times_used: 0,
+        is_active: true,
+        created_at: now,
+      },
+    ],
+    stay_addons: [
+      {
+        id: "66666666-6666-4666-8666-666666666601",
+        name: "YVR Private Electric Sedan Transfer",
+        description: "Chauffeured pickup from Vancouver International Airport to 142 East Pender.",
+        price_cents: 9500,
+        pricing_mode: "per_stay",
+        is_active: true,
+        sort_order: 1,
+        created_at: now,
+      },
+      {
+        id: "66666666-6666-4666-8666-666666666602",
+        name: "Late Check-Out (2:00 PM)",
+        description: "Unhurried final morning with guaranteed 14:00 suite departure.",
+        price_cents: 4500,
+        pricing_mode: "per_stay",
+        is_active: true,
+        sort_order: 2,
+        created_at: now,
+      },
+      {
+        id: "66666666-6666-4666-8666-666666666603",
+        name: "BC Wine & Gongfu Tea Welcome",
+        description: "Chilled Okanagan Valley pinot gris & single-origin Wuyi oolong service on arrival.",
+        price_cents: 6500,
+        pricing_mode: "per_stay",
+        is_active: true,
+        sort_order: 3,
+        created_at: now,
+      },
+      {
+        id: "66666666-6666-4666-8666-666666666604",
+        name: "Overnight Valet Parking",
+        description: "Secured underground valet parking with EV charging access.",
+        price_cents: 3800,
+        pricing_mode: "per_night",
+        is_active: true,
+        sort_order: 4,
+        created_at: now,
+      },
+    ],
   };
 }
 
@@ -419,6 +526,9 @@ function readDb(): LocalDbSchema {
       room_connections: parsed.room_connections ?? [],
       channel_connections: parsed.channel_connections ?? [],
       channel_sync_logs: parsed.channel_sync_logs ?? [],
+      rate_rules: parsed.rate_rules ?? defaults.rate_rules,
+      promo_codes: parsed.promo_codes ?? defaults.promo_codes,
+      stay_addons: parsed.stay_addons ?? defaults.stay_addons,
     };
   } catch {
     return createInitialDb();

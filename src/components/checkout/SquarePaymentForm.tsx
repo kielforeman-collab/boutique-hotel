@@ -36,6 +36,8 @@ interface SquarePaymentFormProps {
   checkOut: string;
   paymentPlan: PaymentPlan;
   bookingSourceCode?: string;
+  promoCode?: string;
+  addonIds?: string[];
   guestDetails?: GuestDetailsInput;
   buyerEmail?: string;
   enableApplePay: boolean;
@@ -62,6 +64,8 @@ export default function SquarePaymentForm({
   checkOut,
   paymentPlan,
   bookingSourceCode,
+  promoCode,
+  addonIds,
   guestDetails,
   buyerEmail,
   enableApplePay,
@@ -88,11 +92,13 @@ export default function SquarePaymentForm({
   const applePayRef = useRef<ApplePay | null>(null);
   const googlePayRef = useRef<GooglePay | null>(null);
 
+  const addonKey = (addonIds ?? []).join(",");
+
   // Maintain a stable idempotency key per checkout configuration so network retries deduplicate safely
   const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
   useEffect(() => {
     idempotencyKeyRef.current = crypto.randomUUID();
-  }, [roomId, checkIn, checkOut, paymentPlan, amountCents]);
+  }, [roomId, checkIn, checkOut, paymentPlan, amountCents, promoCode, addonKey]);
 
   const scriptSrc =
     environment === "production"
@@ -290,6 +296,8 @@ export default function SquarePaymentForm({
         checkOut,
         paymentPlan,
         bookingSourceCode,
+        promoCode,
+        addonIds,
         guestDetails,
         sourceId,
         verificationToken,

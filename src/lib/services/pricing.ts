@@ -5,7 +5,7 @@ import type {
   RefundEligibility,
   StayPricingBreakdown,
   TaxAndFeeItem,
-} from "@/lib/types/payments";
+} from "../types/payments.ts";
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 

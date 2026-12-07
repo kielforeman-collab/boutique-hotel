@@ -13,10 +13,7 @@ import {
 } from "@/lib/square";
 import { checkRateLimit } from "@/lib/security";
 import { signGuestBookingToken } from "@/lib/guestToken";
-import {
-  calculateInclusiveStayPricing,
-  parseAndValidateStayDates,
-} from "@/lib/services/pricing";
+import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import {
   expireStaleBookingHolds,
   recomputeBookingRollup,
@@ -29,6 +26,11 @@ import {
   normalizeGuestEmail,
   validateSuiteOccupancy,
 } from "@/lib/services/guestBookingUtils";
+import {
+  loadActiveRevenueConfig,
+  lookupPromoCode,
+} from "@/lib/services/revenueService";
+import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
 
 export const runtime = "nodejs";
@@ -39,6 +41,8 @@ const ChargeRequestSchema = z.object({
   checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   paymentPlan: z.enum(["deposit", "full"]).default("deposit"),
   bookingSourceCode: z.string().trim().max(40).optional(),
+  promoCode: z.string().trim().max(40).optional(),
+  addonIds: z.array(z.string().min(1)).max(20).optional().default([]),
   guestDetails: GuestDetailsSchema.optional(),
   sourceId: z.string().min(1),
   verificationToken: z.string().optional(),
@@ -71,6 +75,8 @@ export async function POST(request: NextRequest) {
       checkOut,
       paymentPlan,
       bookingSourceCode,
+      promoCode,
+      addonIds,
       guestDetails,
       sourceId,
       verificationToken,
@@ -261,12 +267,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const pricing = calculateInclusiveStayPricing({
-      nightlyRateDollars: Number(room.price_per_night),
+    const [revenueConfig, promoRecord] = await Promise.all([
+      loadActiveRevenueConfig(),
+      promoCode ? lookupPromoCode(promoCode) : Promise.resolve(null),
+    ]);
+
+    const { pricing, dynamic } = calculateDynamicStayPricing({
+      baseNightlyDollars: Number(room.price_per_night),
+      roomId: String(room.id),
+      checkIn,
       nights: dateCheck.nights,
       paymentPlan,
       settings: config.settings,
+      rateRules: revenueConfig.rateRules,
+      inputPromoCode: promoCode,
+      promoRecord,
+      selectedAddonIds: addonIds,
+      addonCatalog: revenueConfig.stayAddons,
     });
+
+    if (promoCode && dynamic.promoError) {
+      return NextResponse.json({ error: dynamic.promoError }, { status: 400 });
+    }
 
     const holdExpiresAt = new Date(
       Date.now() + config.settings.hold_ttl_minutes * 60 * 1000
@@ -313,6 +335,10 @@ export async function POST(request: NextRequest) {
         amount_paid_cents: 0,
         amount_refunded_cents: 0,
         pricing_breakdown: pricing.stayLineItems,
+        promo_code: dynamic.promoCode,
+        discount_cents: dynamic.discountCents,
+        addons_cents: dynamic.addonsCents,
+        selected_addons: dynamic.selectedAddons,
         payment_plan: pricing.paymentPlan,
         payment_status: "pending",
         booking_source_id: resolvedSourceId,

@@ -8,15 +8,19 @@ import {
   calculateInclusiveStayPricing,
   parseAndValidateStayDates,
 } from "@/lib/services/pricing";
-import {
-  getSuiteBlockedRanges,
-} from "@/lib/services/availabilityService";
+import { getSuiteBlockedRanges } from "@/lib/services/availabilityService";
 import {
   findAvailabilityConflict,
   formatConflictMessage,
 } from "@/lib/services/availabilityUtils";
 import { validateSuiteStayEligibility } from "@/lib/services/roomUtils";
+import {
+  loadActiveRevenueConfig,
+  lookupPromoCode,
+} from "@/lib/services/revenueService";
+import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
 import type { PaymentPlan } from "@/lib/types/payments";
+import type { DynamicPricingSummary } from "@/lib/types/revenue";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,14 +36,29 @@ export async function GET(
     const checkOut = searchParams.get("checkOut") ?? "";
     const rawPlan = searchParams.get("paymentPlan");
     const paymentPlan: PaymentPlan = rawPlan === "full" ? "full" : "deposit";
+    const rawPromoCode = (searchParams.get("promoCode") || "").trim();
+    const rawAddons = (searchParams.get("addons") || "").trim();
+    const selectedAddonIds = rawAddons
+      ? rawAddons
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
 
     const admin = createAdminClient();
-    const [{ data: room, error: roomError }, settings, blockedRanges] =
-      await Promise.all([
-        admin.from("rooms").select("*").eq("id", roomId).maybeSingle(),
-        getPublicHotelSettings(),
-        getSuiteBlockedRanges({ roomId }),
-      ]);
+    const [
+      { data: room, error: roomError },
+      settings,
+      blockedRanges,
+      revenueConfig,
+      promoRecord,
+    ] = await Promise.all([
+      admin.from("rooms").select("*").eq("id", roomId).maybeSingle(),
+      getPublicHotelSettings(),
+      getSuiteBlockedRanges({ roomId }),
+      loadActiveRevenueConfig(),
+      rawPromoCode ? lookupPromoCode(rawPromoCode) : Promise.resolve(null),
+    ]);
 
     if (roomError || !room) {
       return NextResponse.json({ error: "Suite not found." }, { status: 404 });
@@ -57,6 +76,17 @@ export async function GET(
       paymentPlan: "full",
       settings,
     });
+    let dynamicPricing: DynamicPricingSummary = {
+      nightlyRates: [],
+      appliedRateRules: [],
+      accommodationGrossCents: pricing.totalCents,
+      promoCode: null,
+      promoLabel: null,
+      promoError: null,
+      discountCents: 0,
+      addonsCents: 0,
+      selectedAddons: [],
+    };
 
     if (checkIn && checkOut) {
       const maxSuiteNights = Math.max(1, Number(room.max_nights ?? 60) || 60);
@@ -89,12 +119,22 @@ export async function GET(
             dateError = formatConflictMessage(conflict);
           }
         }
-        pricing = calculateInclusiveStayPricing({
-          nightlyRateDollars: Number(room.price_per_night),
+
+        const computed = calculateDynamicStayPricing({
+          baseNightlyDollars: Number(room.price_per_night),
+          roomId: String(room.id),
+          checkIn,
           nights: dateCheck.nights,
           paymentPlan,
           settings,
+          rateRules: revenueConfig.rateRules,
+          inputPromoCode: rawPromoCode,
+          promoRecord,
+          selectedAddonIds,
+          addonCatalog: revenueConfig.stayAddons,
         });
+        pricing = computed.pricing;
+        dynamicPricing = computed.dynamic;
       }
     }
 
@@ -120,6 +160,8 @@ export async function GET(
         kind: r.kind,
       })),
       pricing,
+      dynamicPricing,
+      availableAddons: revenueConfig.stayAddons,
       policy: {
         currency: settings.currency,
         timezone: settings.timezone,

@@ -2,10 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { expireStaleBookingHolds } from "@/lib/services/bookingLedger";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
-import {
-  calculateInclusiveStayPricing,
-  parseAndValidateStayDates,
-} from "@/lib/services/pricing";
+import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import {
   buildBlockedDateRanges,
   findAvailabilityConflict,
@@ -17,6 +14,8 @@ import {
   normalizeRoomRecord,
   validateSuiteStayEligibility,
 } from "@/lib/services/roomUtils";
+import { loadActiveRevenueConfig } from "@/lib/services/revenueService";
+import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
 import {
   ACTIVE_OCCUPANCY_STATUSES,
   type RoomBlockType,
@@ -45,7 +44,7 @@ export async function GET(request: NextRequest) {
     const todayIso = new Date().toISOString().slice(0, 10);
     const fromIso = checkIn && checkIn < todayIso ? checkIn : todayIso;
 
-    const [settings, roomsRes, imagesRes, bookingsRes, blocksRes] =
+    const [settings, roomsRes, imagesRes, bookingsRes, blocksRes, revenueConfig] =
       await Promise.all([
         getPublicHotelSettings(),
         admin.from("rooms").select("*").order("created_at", { ascending: false }),
@@ -61,6 +60,7 @@ export async function GET(request: NextRequest) {
             "id, room_id, start_date, end_date, block_type, reason, channel_connection_id"
           )
           .gte("end_date", fromIso),
+        loadActiveRevenueConfig(),
       ]);
 
     if (roomsRes.error) {
@@ -183,11 +183,14 @@ export async function GET(request: NextRequest) {
               }
             }
 
-            const pricing = calculateInclusiveStayPricing({
-              nightlyRateDollars: suite.price_per_night,
+            const { pricing } = calculateDynamicStayPricing({
+              baseNightlyDollars: suite.price_per_night,
+              roomId: suite.id,
+              checkIn,
               nights: requestedNights,
               paymentPlan: "full",
               settings,
+              rateRules: revenueConfig.rateRules,
             });
             stayTotalDollars = Number((pricing.totalCents / 100).toFixed(2));
           }

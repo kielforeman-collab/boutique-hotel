@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/utils/supabase/admin";
+import { incrementPromoCodeUsage } from "@/lib/services/revenueService";
 
 /**
  * Expires stale pending_payment booking holds so abandoned checkouts release inventory immediately.
@@ -124,6 +125,14 @@ export async function recomputeBookingRollup(bookingId: string) {
     .eq("id", bookingId)
     .select("*")
     .single();
+
+  if (
+    booking.status !== "confirmed" &&
+    nextStatus === "confirmed" &&
+    booking.promo_code
+  ) {
+    await incrementPromoCodeUsage(String(booking.promo_code));
+  }
 
   return updated;
 }

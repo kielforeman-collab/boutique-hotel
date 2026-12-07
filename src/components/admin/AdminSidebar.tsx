@@ -12,12 +12,14 @@ import {
   Settings,
   ShieldCheck,
   Rocket,
+  Tag,
 } from "lucide-react";
 
 const adminLinks = [
   { href: "/admin/setup", label: "Setup Wizard", icon: Rocket },
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/calendar", label: "Calendar", icon: CalendarRange },
+  { href: "/admin/pricing", label: "Pricing & Promos", icon: Tag },
   { href: "/admin/reports", label: "Reports", icon: BarChart3 },
   { href: "/admin/channels", label: "Channels & OTA", icon: Globe },
   { href: "/admin/rooms", label: "Suites & Rooms", icon: BedDouble },
