@@ -1275,6 +1275,86 @@ export default function AdminSettingsClient({
                 />
               </label>
             </div>
+
+            <div className="pt-4 border-t border-slate-200 space-y-4">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  Automated Cleaner Turnover Alerts
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Automatically email housekeeping staff when suites check out,
+                  are flagged Dirty, or for the daily morning turnover digest.
+                  Include a one-tap mobile link to mark suites Ready for
+                  Inspection.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Housekeeping / Cleaner Email Recipients (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={settings.housekeeping_notify_emails}
+                  onChange={(e) =>
+                    setSettings((p) => ({
+                      ...p,
+                      housekeeping_notify_emails: e.target.value,
+                    }))
+                  }
+                  placeholder="housekeeping@penderandsilk.ca, cleaner2@penderandsilk.ca"
+                  className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <label className="flex items-center justify-between gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-bold text-slate-900">
+                      Auto-Notify Cleaner on Checkout
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Immediately alert cleaner(s) when a guest checks out and
+                      the suite is marked Dirty.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.housekeeping_notify_on_checkout}
+                    onChange={(e) =>
+                      setSettings((p) => ({
+                        ...p,
+                        housekeeping_notify_on_checkout: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 accent-slate-900"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-bold text-slate-900">
+                      Daily Morning Turnover Digest
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Scheduled daily summary of dirty suites, departures, and
+                      same-day turnarounds.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.housekeeping_daily_digest_enabled}
+                    onChange={(e) =>
+                      setSettings((p) => ({
+                        ...p,
+                        housekeeping_daily_digest_enabled: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 accent-slate-900"
+                  />
+                </label>
+              </div>
+            </div>
           </section>
 
           <section className="bg-white rounded-3xl border border-slate-200 p-6 md:p-8 space-y-5 shadow-sm">

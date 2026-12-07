@@ -3,10 +3,17 @@ import assert from "node:assert/strict";
 import {
   buildBookingCancelledEmail,
   buildBookingConfirmedEmail,
+  buildCleanerTurnoverEmail,
+  buildDailyHousekeepingDigestEmail,
   buildPreArrivalEmail,
   escapeEmailHtml,
 } from "../emailUtils.ts";
-import { computeDailyHousekeepingBoard } from "../housekeepingUtils.ts";
+import {
+  computeDailyHousekeepingBoard,
+  isWithinAlertCooldown,
+  parseCleanerEmailList,
+  resolveCleanerRecipients,
+} from "../housekeepingUtils.ts";
 
 describe("operationsUtils", () => {
   it("escapes HTML payloads and renders complete confirmation, cancellation, and pre-arrival emails", () => {
@@ -134,5 +141,93 @@ describe("operationsUtils", () => {
     assert.equal(items[1].movement, "in_house");
     assert.equal(items[2].roomId, "r3");
     assert.equal(items[2].movement, "vacant");
+  });
+
+  it("parses cleaner email lists, resolves per-suite overrides, enforces cooldowns, and renders minimal-PII cleaner alerts", () => {
+    assert.deepEqual(
+      parseCleanerEmailList(
+        " Cleaner1@PenderAndSilk.ca, invalid-email ; cleaner2@penderandsilk.ca\ncleaner1@penderandsilk.ca "
+      ),
+      ["cleaner1@penderandsilk.ca", "cleaner2@penderandsilk.ca"]
+    );
+
+    assert.deepEqual(
+      resolveCleanerRecipients(
+        "suite-cleaner@penderandsilk.ca",
+        "team@penderandsilk.ca"
+      ),
+      ["suite-cleaner@penderandsilk.ca"]
+    );
+    assert.deepEqual(
+      resolveCleanerRecipients("", "team@penderandsilk.ca"),
+      ["team@penderandsilk.ca"]
+    );
+
+    const now = Date.parse("2026-12-18T12:00:00Z");
+    assert.equal(
+      isWithinAlertCooldown("2026-12-18T11:50:00Z", 15, now),
+      true
+    );
+    assert.equal(
+      isWithinAlertCooldown("2026-12-18T11:30:00Z", 15, now),
+      false
+    );
+
+    const urgentEmail = buildCleanerTurnoverEmail({
+      hotelName: "Pender & Silk",
+      hotelAddress: "142 East Pender St, Vancouver, BC V6A 1T3",
+      hotelPhone: "+1 604 555 0142",
+      hotelEmail: "concierge@penderandsilk.ca",
+      roomName: "Harbour View King Suite",
+      roomNumber: "804",
+      floorLabel: "8th Floor",
+      reason: "checkout",
+      isBackToBack: true,
+      nextArrivalDate: "2026-12-18",
+      nextArrivalEta: "3:00 PM",
+      nextGuestCount: 2,
+      checkinHour: 15,
+      housekeepingNotes: "Restock oolong tea <urgent>",
+      guestPrepNotes: "Hypoallergenic pillows",
+      assignedTo: "Mei Lin",
+      cleanerReadyUrl: "https://penderandsilk.ca/cleaner/ready?roomId=r2&token=abc",
+      boardUrl: "https://penderandsilk.ca/admin/housekeeping",
+    });
+
+    assert.match(urgentEmail.subject, /\[URGENT TURNOVER\]/);
+    assert.ok(urgentEmail.html.includes("804 — Harbour View King Suite"));
+    assert.ok(urgentEmail.html.includes("Restock oolong tea &lt;urgent&gt;"));
+    assert.ok(urgentEmail.html.includes("Mark Suite Ready for Inspection"));
+    assert.ok(urgentEmail.text.includes("URGENT SAME-DAY TURNOVER"));
+
+    const digest = buildDailyHousekeepingDigestEmail({
+      hotelName: "Pender & Silk",
+      hotelAddress: "142 East Pender St, Vancouver, BC V6A 1T3",
+      hotelPhone: "+1 604 555 0142",
+      hotelEmail: "concierge@penderandsilk.ca",
+      todayStr: "2026-12-18",
+      dirtyCount: 2,
+      turnoversToday: 1,
+      departuresToday: 2,
+      arrivalsAtRisk: 1,
+      items: [
+        {
+          roomNumber: "804",
+          roomName: "Harbour View King Suite",
+          floorLabel: "8th Floor",
+          status: "dirty",
+          movementLabel: "URGENT Back-to-Back",
+          isUrgent: true,
+          nextEta: "3:00 PM",
+          notes: "Extra crib",
+          cleanerReadyUrl: "https://penderandsilk.ca/cleaner/ready?roomId=r2&token=abc",
+        },
+      ],
+      boardUrl: "https://penderandsilk.ca/admin/housekeeping",
+    });
+
+    assert.match(digest.subject, /Daily Housekeeping Turnover List \(2026-12-18\)/);
+    assert.ok(digest.html.includes("URGENT Back-to-Back"));
+    assert.ok(digest.text.includes("804 - Harbour View King Suite"));
   });
 });

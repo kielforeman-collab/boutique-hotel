@@ -14,6 +14,8 @@ export interface RawHousekeepingRoom {
   housekeeping_status?: string | null;
   housekeeping_notes?: string | null;
   housekeeping_assigned_to?: string | null;
+  assigned_cleaner_email?: string | null;
+  last_cleaning_alert_at?: string | null;
   housekeeping_updated_at?: string | null;
 }
 
@@ -47,6 +49,41 @@ const MOVEMENT_PRIORITY: Record<OccupancyMovement, number> = {
   in_house: 3,
   vacant: 4,
 };
+
+const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function parseCleanerEmailList(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of raw.split(/[,;\n]+/)) {
+    const email = part.trim().toLowerCase();
+    if (!email || !BASIC_EMAIL_REGEX.test(email) || seen.has(email)) continue;
+    seen.add(email);
+    result.push(email);
+  }
+  return result;
+}
+
+export function resolveCleanerRecipients(
+  roomOverrideEmail: string | null | undefined,
+  hotelDefaultEmails: string | null | undefined
+): string[] {
+  const overrideList = parseCleanerEmailList(roomOverrideEmail);
+  if (overrideList.length > 0) return overrideList;
+  return parseCleanerEmailList(hotelDefaultEmails);
+}
+
+export function isWithinAlertCooldown(
+  lastAlertIso: string | null | undefined,
+  cooldownMinutes: number = 15,
+  nowMs: number = Date.now()
+): boolean {
+  if (!lastAlertIso || cooldownMinutes <= 0) return false;
+  const ts = Date.parse(lastAlertIso);
+  if (!Number.isFinite(ts)) return false;
+  return nowMs - ts < cooldownMinutes * 60_000;
+}
 
 export function normalizeHousekeepingStatus(
   raw?: string | null
@@ -121,6 +158,10 @@ export function computeDailyHousekeepingBoard(params: {
       housekeepingStatus,
       housekeepingNotes: String(room.housekeeping_notes || ""),
       assignedTo: String(room.housekeeping_assigned_to || ""),
+      assignedCleanerEmail: String(room.assigned_cleaner_email || ""),
+      lastCleaningAlertAt: room.last_cleaning_alert_at
+        ? String(room.last_cleaning_alert_at)
+        : null,
       updatedAt: room.housekeeping_updated_at
         ? String(room.housekeeping_updated_at)
         : null,

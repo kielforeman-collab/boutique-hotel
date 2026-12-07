@@ -250,6 +250,7 @@ export async function transitionBookingStatus(input: unknown) {
     }
 
     if (nextStatus === "checked_out" && booking.room_id) {
+      const roomIdStr = String(booking.room_id);
       try {
         await admin
           .from("rooms")
@@ -257,9 +258,20 @@ export async function transitionBookingStatus(input: unknown) {
             housekeeping_status: "dirty",
             housekeeping_updated_at: nowIso,
           })
-          .eq("id", String(booking.room_id));
+          .eq("id", roomIdStr);
       } catch {
         // Ignore if pre-migration DB lacks housekeeping columns
+      }
+      try {
+        const { notifyCleanerRoomNeedsCleaning } = await import(
+          "@/lib/services/cleanerNotificationService"
+        );
+        await notifyCleanerRoomNeedsCleaning({
+          roomId: roomIdStr,
+          reason: "checkout",
+        });
+      } catch (alertErr) {
+        console.warn("Checkout cleaner notification skipped:", alertErr);
       }
       revalidatePath("/admin/housekeeping");
     }

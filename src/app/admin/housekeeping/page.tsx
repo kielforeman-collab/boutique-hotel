@@ -79,6 +79,12 @@ export default async function AdminHousekeepingPage() {
       housekeeping_assigned_to: r.housekeeping_assigned_to
         ? String(r.housekeeping_assigned_to)
         : "",
+      assigned_cleaner_email: r.assigned_cleaner_email
+        ? String(r.assigned_cleaner_email)
+        : "",
+      last_cleaning_alert_at: r.last_cleaning_alert_at
+        ? String(r.last_cleaning_alert_at)
+        : null,
       housekeeping_updated_at: r.housekeeping_updated_at
         ? String(r.housekeeping_updated_at)
         : null,
@@ -137,6 +143,7 @@ export default async function AdminHousekeepingPage() {
       initialSummary={summary}
       initialEmailLogs={emailLogs}
       emailProvider={settings.email_provider}
+      housekeepingNotifyEmails={settings.housekeeping_notify_emails}
     />
   );
 }

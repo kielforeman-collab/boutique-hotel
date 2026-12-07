@@ -96,3 +96,41 @@ export function verifyGuestBookingToken(params: {
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }
+
+const CLEANER_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+/**
+ * Signs a short-lived HMAC token scoped to a single suite so housekeeping staff
+ * can mark a suite "Ready for Inspection" from a mobile email link without an
+ * Admin PMS login.
+ */
+export function signCleanerReadyToken(params: {
+  roomId: string;
+  ttlMs?: number;
+}): string {
+  const exp = Date.now() + (params.ttlMs ?? CLEANER_TOKEN_TTL_MS);
+  const payload = `cleaner-ready:v1|${params.roomId}|${exp}`;
+  const sig = hmacSign(payload);
+  return `${exp}.${sig}`;
+}
+
+export function verifyCleanerReadyToken(params: {
+  token: string | null | undefined;
+  roomId: string | null | undefined;
+}): boolean {
+  if (!params.token || !params.roomId) return false;
+  const parts = params.token.trim().split(".");
+  if (parts.length !== 2) return false;
+
+  const [expStr, providedSig] = parts;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || Date.now() > exp) {
+    return false;
+  }
+
+  const expectedSig = hmacSign(`cleaner-ready:v1|${params.roomId}|${exp}`);
+  const a = Buffer.from(providedSig);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}

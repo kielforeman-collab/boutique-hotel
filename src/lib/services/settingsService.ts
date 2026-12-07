@@ -149,6 +149,18 @@ function normalizeSettingsRow(row: Record<string, unknown> | null): PublicHotelS
       typeof row.email_send_cancellations === "boolean"
         ? row.email_send_cancellations
         : DEFAULT_HOTEL_SETTINGS.email_send_cancellations,
+    housekeeping_notify_emails:
+      typeof row.housekeeping_notify_emails === "string"
+        ? row.housekeeping_notify_emails
+        : DEFAULT_HOTEL_SETTINGS.housekeeping_notify_emails,
+    housekeeping_notify_on_checkout:
+      typeof row.housekeeping_notify_on_checkout === "boolean"
+        ? row.housekeeping_notify_on_checkout
+        : DEFAULT_HOTEL_SETTINGS.housekeeping_notify_on_checkout,
+    housekeeping_daily_digest_enabled:
+      typeof row.housekeeping_daily_digest_enabled === "boolean"
+        ? row.housekeeping_daily_digest_enabled
+        : DEFAULT_HOTEL_SETTINGS.housekeeping_daily_digest_enabled,
     secret_hints:
       row.secret_hints && typeof row.secret_hints === "object"
         ? (row.secret_hints as SecretHints)

@@ -17,6 +17,8 @@ export const EMAIL_TEMPLATES = [
   "booking_confirmed",
   "booking_cancelled",
   "pre_arrival",
+  "cleaner_turnover",
+  "housekeeping_digest",
   "test",
 ] as const;
 
@@ -51,6 +53,8 @@ export interface HousekeepingBoardItem {
   housekeepingStatus: HousekeepingStatus;
   housekeepingNotes: string;
   assignedTo: string;
+  assignedCleanerEmail: string;
+  lastCleaningAlertAt: string | null;
   updatedAt: string | null;
   movement: OccupancyMovement;
   arrivingGuest: {
@@ -94,7 +98,18 @@ export const UpdateHousekeepingSchema = z.object({
   roomId: z.string().min(1),
   status: z.enum(HOUSEKEEPING_STATUSES),
   assignedTo: z.string().trim().max(80).optional().default(""),
+  assignedCleanerEmail: z
+    .string()
+    .trim()
+    .max(160)
+    .refine(
+      (val) => val === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
+      { message: "Assigned cleaner email must be a valid email address." }
+    )
+    .optional()
+    .default(""),
   notes: z.string().trim().max(400).optional().default(""),
+  notifyCleaner: z.boolean().optional().default(false),
 });
 
 export const TriggerBookingEmailSchema = z.object({

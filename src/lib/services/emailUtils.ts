@@ -333,3 +333,247 @@ export function buildPreArrivalEmail(ctx: BookingEmailContext): RenderedEmail {
 
   return { subject, html, text };
 }
+
+export interface CleanerTurnoverEmailContext {
+  hotelName: string;
+  hotelAddress: string;
+  hotelPhone: string;
+  hotelEmail: string;
+  roomName: string;
+  roomNumber?: string;
+  floorLabel?: string;
+  reason: "checkout" | "manual" | "bulk_departure";
+  isBackToBack: boolean;
+  nextArrivalDate?: string | null;
+  nextArrivalEta?: string | null;
+  nextGuestCount?: number | null;
+  checkinHour: number;
+  housekeepingNotes?: string;
+  guestPrepNotes?: string;
+  assignedTo?: string;
+  cleanerReadyUrl?: string;
+  boardUrl?: string;
+}
+
+/**
+ * Minimal-PII cleaner turnover alert email. Intentionally omits guest contact
+ * details, confirmation codes, and payment information.
+ */
+export function buildCleanerTurnoverEmail(
+  ctx: CleanerTurnoverEmailContext
+): RenderedEmail {
+  const suiteLabel = ctx.roomNumber
+    ? `${ctx.roomNumber} — ${ctx.roomName}`
+    : ctx.roomName;
+  const safeSuite = escapeEmailHtml(suiteLabel);
+  const safeFloor = ctx.floorLabel ? escapeEmailHtml(ctx.floorLabel) : "";
+
+  const urgencyBanner = ctx.isBackToBack
+    ? `<div style="margin:0 0 18px 0;padding:12px 16px;border-radius:6px;background-color:#FFDAD6;border:1px solid #BA1A1A;color:#410002;font-size:13px;font-weight:600;">
+        URGENT: Same-Day Back-to-Back Turnover — Next arrival scheduled today${ctx.nextArrivalEta ? ` (ETA ${escapeEmailHtml(ctx.nextArrivalEta)})` : ` (check-in opens ${escapeEmailHtml(formatHourLabel(ctx.checkinHour))})`}.
+      </div>`
+    : "";
+
+  const reasonText =
+    ctx.reason === "checkout"
+      ? "Guest has just checked out and the suite is now flagged Dirty."
+      : ctx.reason === "bulk_departure"
+        ? "Suite was flagged Dirty as part of today's departure turnover wave."
+        : "Front desk has requested cleaning for this suite.";
+
+  const rows: string[] = [
+    `<tr><td style="padding:6px 0;color:#44474D;font-size:13px;">Suite</td><td style="padding:6px 0;font-weight:600;color:#0D1E34;font-size:13px;">${safeSuite}${safeFloor ? ` (${safeFloor})` : ""}</td></tr>`,
+    `<tr><td style="padding:6px 0;color:#44474D;font-size:13px;">Priority</td><td style="padding:6px 0;font-weight:600;color:${ctx.isBackToBack ? "#BA1A1A" : "#0D1E34"};font-size:13px;">${ctx.isBackToBack ? "Urgent Same-Day Turnover" : "Standard Turnover"}</td></tr>`,
+  ];
+
+  if (ctx.assignedTo) {
+    rows.push(
+      `<tr><td style="padding:6px 0;color:#44474D;font-size:13px;">Assigned Attendant</td><td style="padding:6px 0;color:#191C1C;font-size:13px;">${escapeEmailHtml(ctx.assignedTo)}</td></tr>`
+    );
+  }
+  if (ctx.nextArrivalDate) {
+    const arrivalStr = ctx.nextArrivalEta
+      ? `${ctx.nextArrivalDate} · ETA ${ctx.nextArrivalEta}`
+      : `${ctx.nextArrivalDate} (from ${formatHourLabel(ctx.checkinHour)})`;
+    rows.push(
+      `<tr><td style="padding:6px 0;color:#44474D;font-size:13px;">Next Arrival</td><td style="padding:6px 0;color:#191C1C;font-size:13px;">${escapeEmailHtml(arrivalStr)}${ctx.nextGuestCount ? ` · ${ctx.nextGuestCount} guest${ctx.nextGuestCount === 1 ? "" : "s"}` : ""}</td></tr>`
+    );
+  }
+  if (ctx.housekeepingNotes) {
+    rows.push(
+      `<tr><td style="padding:6px 0;color:#44474D;font-size:13px;">Housekeeping Notes</td><td style="padding:6px 0;color:#191C1C;font-size:13px;">${escapeEmailHtml(ctx.housekeepingNotes)}</td></tr>`
+    );
+  }
+  if (ctx.guestPrepNotes) {
+    rows.push(
+      `<tr><td style="padding:6px 0;color:#44474D;font-size:13px;">Suite Prep Requests</td><td style="padding:6px 0;color:#A43C22;font-size:13px;">${escapeEmailHtml(ctx.guestPrepNotes)}</td></tr>`
+    );
+  }
+
+  const actionsHtml = [
+    ctx.cleanerReadyUrl
+      ? `<a href="${escapeEmailHtml(ctx.cleanerReadyUrl)}" style="display:inline-block;background-color:#0D1E34;color:#FFFFFF;text-decoration:none;padding:12px 24px;border-radius:9999px;font-size:14px;font-weight:600;margin-right:10px;margin-bottom:8px;">Mark Suite Ready for Inspection</a>`
+      : "",
+    ctx.boardUrl
+      ? `<a href="${escapeEmailHtml(ctx.boardUrl)}" style="display:inline-block;background-color:#EFF1F0;color:#0D1E34;border:1px solid #C4C6CD;text-decoration:none;padding:11px 20px;border-radius:9999px;font-size:13px;font-weight:600;margin-bottom:8px;">Open Housekeeping Board</a>`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("");
+
+  const bodyHtml = `
+    ${urgencyBanner}
+    <p style="margin:0 0 16px 0;font-size:15px;line-height:24px;color:#44474D;">
+      ${escapeEmailHtml(reasonText)}
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #C4C6CD;border-bottom:1px solid #C4C6CD;padding:10px 0;margin-bottom:20px;">
+      ${rows.join("")}
+    </table>
+    ${actionsHtml ? `<div style="margin-top:18px;">${actionsHtml}</div>` : ""}
+  `;
+
+  const subject = ctx.isBackToBack
+    ? `[URGENT TURNOVER] Clean ${suiteLabel} — Same-Day Arrival Today`
+    : `Cleaning Needed: ${suiteLabel}`;
+
+  const html = wrapEditorialShell({
+    hotelName: ctx.hotelName,
+    hotelAddress: ctx.hotelAddress,
+    hotelPhone: ctx.hotelPhone,
+    hotelEmail: ctx.hotelEmail,
+    preheader: `${suiteLabel} needs cleaning${ctx.isBackToBack ? " (urgent same-day turnover)" : ""}.`,
+    eyebrow: "Housekeeping Turnover Alert",
+    heading: `Suite Ready for Turnover: ${suiteLabel}`,
+    bodyHtml,
+  });
+
+  const text = [
+    `${ctx.hotelName} — Housekeeping Turnover Alert`,
+    `Suite: ${suiteLabel}${ctx.floorLabel ? ` (${ctx.floorLabel})` : ""}`,
+    `Priority: ${ctx.isBackToBack ? "URGENT SAME-DAY TURNOVER" : "Standard Turnover"}`,
+    reasonText,
+    ctx.nextArrivalDate
+      ? `Next Arrival: ${ctx.nextArrivalDate}${ctx.nextArrivalEta ? ` (ETA ${ctx.nextArrivalEta})` : ""}`
+      : "",
+    ctx.housekeepingNotes ? `Housekeeping Notes: ${ctx.housekeepingNotes}` : "",
+    ctx.guestPrepNotes ? `Suite Prep Requests: ${ctx.guestPrepNotes}` : "",
+    ctx.cleanerReadyUrl
+      ? `Mark Ready for Inspection: ${ctx.cleanerReadyUrl}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return { subject, html, text };
+}
+
+export interface DailyHousekeepingDigestItem {
+  roomNumber: string;
+  roomName: string;
+  floorLabel: string;
+  status: string;
+  movementLabel: string;
+  isUrgent: boolean;
+  nextEta?: string;
+  notes?: string;
+  cleanerReadyUrl?: string;
+}
+
+export interface DailyHousekeepingDigestContext {
+  hotelName: string;
+  hotelAddress: string;
+  hotelPhone: string;
+  hotelEmail: string;
+  todayStr: string;
+  dirtyCount: number;
+  turnoversToday: number;
+  departuresToday: number;
+  arrivalsAtRisk: number;
+  items: DailyHousekeepingDigestItem[];
+  boardUrl?: string;
+}
+
+export function buildDailyHousekeepingDigestEmail(
+  ctx: DailyHousekeepingDigestContext
+): RenderedEmail {
+  const rowsHtml = ctx.items
+    .map((item) => {
+      const label = item.roomNumber
+        ? `${item.roomNumber} — ${item.roomName}`
+        : item.roomName;
+      const badgeBg = item.isUrgent ? "#FFDAD6" : "#EFF1F0";
+      const badgeColor = item.isUrgent ? "#410002" : "#0D1E34";
+      return `<tr>
+        <td style="padding:10px 8px;border-bottom:1px solid #E1E3E2;font-size:13px;color:#0D1E34;font-weight:600;">
+          ${escapeEmailHtml(label)}
+          ${item.floorLabel ? `<div style="font-size:11px;font-weight:400;color:#44474D;">${escapeEmailHtml(item.floorLabel)}</div>` : ""}
+          ${item.notes ? `<div style="font-size:11px;font-weight:400;color:#A43C22;margin-top:3px;">Note: ${escapeEmailHtml(item.notes)}</div>` : ""}
+        </td>
+        <td style="padding:10px 8px;border-bottom:1px solid #E1E3E2;font-size:12px;">
+          <span style="display:inline-block;padding:3px 8px;border-radius:9999px;background-color:${badgeBg};color:${badgeColor};font-weight:600;">${escapeEmailHtml(item.movementLabel)}</span>
+          ${item.nextEta ? `<div style="font-size:11px;color:#44474D;margin-top:4px;">ETA ${escapeEmailHtml(item.nextEta)}</div>` : ""}
+        </td>
+        <td style="padding:10px 8px;border-bottom:1px solid #E1E3E2;font-size:12px;text-align:right;">
+          ${
+            item.cleanerReadyUrl
+              ? `<a href="${escapeEmailHtml(item.cleanerReadyUrl)}" style="color:#0D1E34;font-weight:600;text-decoration:underline;">Mark Ready</a>`
+              : escapeEmailHtml(item.status)
+          }
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  const bodyHtml = `
+    <p style="margin:0 0 16px 0;font-size:15px;line-height:24px;color:#44474D;">
+      Morning turnover summary for <strong>${escapeEmailHtml(ctx.todayStr)}</strong>:
+      <strong>${ctx.dirtyCount}</strong> dirty,
+      <strong>${ctx.turnoversToday}</strong> back-to-back turnover${ctx.turnoversToday === 1 ? "" : "s"},
+      <strong>${ctx.departuresToday}</strong> departure${ctx.departuresToday === 1 ? "" : "s"},
+      and <strong>${ctx.arrivalsAtRisk}</strong> arrival${ctx.arrivalsAtRisk === 1 ? "" : "s"} awaiting readiness.
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #C4C6CD;margin-bottom:20px;">
+      <thead>
+        <tr>
+          <th align="left" style="padding:8px;font-size:11px;text-transform:uppercase;color:#44474D;border-bottom:1px solid #C4C6CD;">Suite</th>
+          <th align="left" style="padding:8px;font-size:11px;text-transform:uppercase;color:#44474D;border-bottom:1px solid #C4C6CD;">Priority</th>
+          <th align="right" style="padding:8px;font-size:11px;text-transform:uppercase;color:#44474D;border-bottom:1px solid #C4C6CD;">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsHtml}
+      </tbody>
+    </table>
+    ${
+      ctx.boardUrl
+        ? `<div style="margin-top:16px;"><a href="${escapeEmailHtml(ctx.boardUrl)}" style="display:inline-block;background-color:#0D1E34;color:#FFFFFF;text-decoration:none;padding:12px 24px;border-radius:9999px;font-size:14px;font-weight:600;">Open Housekeeping Board</a></div>`
+        : ""
+    }
+  `;
+
+  const subject = `Daily Housekeeping Turnover List (${ctx.todayStr}) — ${ctx.items.length} Suite${ctx.items.length === 1 ? "" : "s"}`;
+  const html = wrapEditorialShell({
+    hotelName: ctx.hotelName,
+    hotelAddress: ctx.hotelAddress,
+    hotelPhone: ctx.hotelPhone,
+    hotelEmail: ctx.hotelEmail,
+    preheader: `${ctx.items.length} suite(s) scheduled for cleaning or turnover on ${ctx.todayStr}.`,
+    eyebrow: "Daily Housekeeping Digest",
+    heading: `Turnover Schedule · ${ctx.todayStr}`,
+    bodyHtml,
+  });
+
+  const textLines = [
+    `${ctx.hotelName} — Daily Housekeeping Digest (${ctx.todayStr})`,
+    `Dirty: ${ctx.dirtyCount} | Back-to-Back: ${ctx.turnoversToday} | Departures: ${ctx.departuresToday} | Arrivals At Risk: ${ctx.arrivalsAtRisk}`,
+    "",
+    ...ctx.items.map((item) => {
+      const label = item.roomNumber
+        ? `${item.roomNumber} - ${item.roomName}`
+        : item.roomName;
+      return `- ${label}: ${item.movementLabel} [${item.status}]${item.notes ? ` (${item.notes})` : ""}${item.cleanerReadyUrl ? ` -> ${item.cleanerReadyUrl}` : ""}`;
+    }),
+  ];
+
+  return { subject, html, text: textLines.join("\n") };
+}

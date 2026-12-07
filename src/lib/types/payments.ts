@@ -57,6 +57,9 @@ export interface PublicHotelSettings {
   email_from_address: string;
   email_send_confirmations: boolean;
   email_send_cancellations: boolean;
+  housekeeping_notify_emails: string;
+  housekeeping_notify_on_checkout: boolean;
+  housekeeping_daily_digest_enabled: boolean;
   secret_hints: SecretHints;
 }
 
@@ -193,6 +196,9 @@ export const DEFAULT_HOTEL_SETTINGS: PublicHotelSettings = {
   email_from_address: "concierge@penderandsilk.ca",
   email_send_confirmations: true,
   email_send_cancellations: true,
+  housekeeping_notify_emails: "",
+  housekeeping_notify_on_checkout: true,
+  housekeeping_daily_digest_enabled: true,
   secret_hints: {},
 };
 
@@ -330,6 +336,9 @@ export const AdminSettingsUpdateSchema = z.object({
   email_from_address: z.string().trim().email().max(120).optional().default("concierge@penderandsilk.ca"),
   email_send_confirmations: z.boolean().optional().default(true),
   email_send_cancellations: z.boolean().optional().default(true),
+  housekeeping_notify_emails: z.string().trim().max(500).optional().default(""),
+  housekeeping_notify_on_checkout: z.boolean().optional().default(true),
+  housekeeping_daily_digest_enabled: z.boolean().optional().default(true),
 });
 
 export const AdminSecretsUpdateSchema = z.object({

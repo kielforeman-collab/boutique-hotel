@@ -16,10 +16,13 @@ import {
   UserCheck,
   Loader2,
   Wrench,
+  Bell,
 } from "lucide-react";
 import {
   bulkMarkDeparturesDirty,
+  notifyCleanerForRoom,
   triggerBookingEmail,
+  triggerDailyHousekeepingDigest,
   updateRoomHousekeeping,
 } from "@/lib/services/adminHousekeepingAction";
 import type {
@@ -36,6 +39,7 @@ interface AdminHousekeepingClientProps {
   initialSummary: HousekeepingBoardSummary;
   initialEmailLogs: EmailLogRecord[];
   emailProvider: "outbox_only" | "resend";
+  housekeepingNotifyEmails?: string;
 }
 
 type FilterKey =
@@ -108,21 +112,28 @@ export default function AdminHousekeepingClient({
   initialSummary,
   initialEmailLogs,
   emailProvider,
+  housekeepingNotifyEmails = "",
 }: AdminHousekeepingClientProps) {
   const router = useRouter();
   const [items, setItems] = useState<HousekeepingBoardItem[]>(initialItems);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [isPending, startTransition] = useTransition();
   const [busyRoomId, setBusyRoomId] = useState<string | null>(null);
+  const [notifyingRoomId, setNotifyingRoomId] = useState<string | null>(null);
+  const [sendingDigest, setSendingDigest] = useState(false);
   const [sendingBookingId, setSendingBookingId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<
-    Record<string, { assignedTo: string; notes: string }>
+    Record<
+      string,
+      { assignedTo: string; assignedCleanerEmail: string; notes: string }
+    >
   >(() =>
     Object.fromEntries(
       initialItems.map((item) => [
         item.roomId,
         {
           assignedTo: item.assignedTo,
+          assignedCleanerEmail: item.assignedCleanerEmail,
           notes: item.housekeepingNotes,
         },
       ])
@@ -197,15 +208,21 @@ export default function AdminHousekeepingClient({
   const handleSaveRoom = (
     roomId: string,
     nextStatus: HousekeepingStatus,
-    overrideDraft?: { assignedTo: string; notes: string }
+    overrideDraft?: {
+      assignedTo: string;
+      assignedCleanerEmail: string;
+      notes: string;
+    }
   ) => {
-    const draft = overrideDraft ?? drafts[roomId] ?? { assignedTo: "", notes: "" };
+    const draft = overrideDraft ??
+      drafts[roomId] ?? { assignedTo: "", assignedCleanerEmail: "", notes: "" };
     setBusyRoomId(roomId);
     startTransition(async () => {
       const res = await updateRoomHousekeeping({
         roomId,
         status: nextStatus,
         assignedTo: draft.assignedTo,
+        assignedCleanerEmail: draft.assignedCleanerEmail,
         notes: draft.notes,
       });
       setBusyRoomId(null);
@@ -220,8 +237,12 @@ export default function AdminHousekeepingClient({
                 ...item,
                 housekeepingStatus: nextStatus,
                 assignedTo: draft.assignedTo,
+                assignedCleanerEmail: draft.assignedCleanerEmail,
                 housekeepingNotes: draft.notes,
                 updatedAt: res.updatedAt ?? item.updatedAt,
+                lastCleaningAlertAt: res.cleanerNotified
+                  ? (res.updatedAt ?? new Date().toISOString())
+                  : item.lastCleaningAlertAt,
                 arrivalAtRisk: Boolean(
                   item.arrivingGuest &&
                     item.arrivingGuest.status !== "checked_in" &&
@@ -231,7 +252,55 @@ export default function AdminHousekeepingClient({
             : item
         )
       );
-      toast.success(`Suite marked ${STATUS_META[nextStatus].label}.`);
+      toast.success(
+        res.cleanerNotified
+          ? `Suite marked ${STATUS_META[nextStatus].label} & cleaner notified.`
+          : `Suite marked ${STATUS_META[nextStatus].label}.`
+      );
+      router.refresh();
+    });
+  };
+
+  const handleNotifyCleaner = (roomId: string, roomName: string) => {
+    setNotifyingRoomId(roomId);
+    startTransition(async () => {
+      const res = await notifyCleanerForRoom(roomId);
+      setNotifyingRoomId(null);
+      if (!res.success) {
+        toast.error(res.error || "Could not notify cleaner.");
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      setItems((prev) =>
+        prev.map((item) =>
+          item.roomId === roomId
+            ? { ...item, lastCleaningAlertAt: nowIso }
+            : item
+        )
+      );
+      toast.success(
+        res.status === "sent"
+          ? `Turnover alert emailed for ${roomName} (${res.recipientCount} recipient${res.recipientCount === 1 ? "" : "s"}).`
+          : `Turnover alert logged to Outbox for ${roomName}.`
+      );
+      router.refresh();
+    });
+  };
+
+  const handleSendDailyDigest = () => {
+    setSendingDigest(true);
+    startTransition(async () => {
+      const res = await triggerDailyHousekeepingDigest();
+      setSendingDigest(false);
+      if (!res.success) {
+        toast.error(res.error || "Could not send daily housekeeping digest.");
+        return;
+      }
+      toast.success(
+        res.status === "sent"
+          ? `Daily digest sent (${res.suiteCount} suite(s) to ${res.recipientCount} recipient(s)).`
+          : `Daily digest logged to Outbox (${res.suiteCount} suite(s)).`
+      );
       router.refresh();
     });
   };
@@ -260,7 +329,9 @@ export default function AdminHousekeepingClient({
         )
       );
       toast.success(
-        `Flagged ${departingCleanIds.length} departing suite(s) as Dirty for turnover.`
+        res.alertedCount && res.alertedCount > 0
+          ? `Flagged ${departingCleanIds.length} departing suite(s) Dirty & notified cleaners for ${res.alertedCount}.`
+          : `Flagged ${departingCleanIds.length} departing suite(s) as Dirty for turnover.`
       );
       router.refresh();
     });
@@ -300,7 +371,8 @@ export default function AdminHousekeepingClient({
           </h1>
           <p className="font-body text-body-md text-on-surface-variant mt-1">
             Track live suite turnover readiness for today&apos;s arrivals,
-            assign attendants, and inspect transactional email delivery.
+            auto-alert cleaners on checkout, and inspect transactional email
+            delivery.
           </p>
         </div>
 
@@ -316,12 +388,26 @@ export default function AdminHousekeepingClient({
               Mark {departingCleanIds.length} Departure(s) Dirty
             </button>
           )}
+          <button
+            type="button"
+            disabled={isPending || sendingDigest}
+            onClick={handleSendDailyDigest}
+            className="inline-flex items-center gap-2 rounded-full bg-primary hover:bg-primary-container text-on-primary px-4 py-2 font-body text-label-lg transition-colors disabled:opacity-50"
+          >
+            {sendingDigest ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Bell className="h-4 w-4" />
+            )}
+            Send Daily Digest
+          </button>
           <Link
             href="/admin/settings"
             className="inline-flex items-center gap-2 rounded-full border border-outline-variant bg-surface-container-lowest hover:border-primary px-4 py-2 font-body text-label-lg text-on-surface transition-colors"
           >
             <Mail className="h-4 w-4 text-secondary" />
-            Email Settings ({emailProvider === "resend" ? "Resend" : "Outbox"})
+            Cleaner &amp; Email Settings (
+            {emailProvider === "resend" ? "Resend" : "Outbox"})
           </Link>
         </div>
       </div>
@@ -445,9 +531,11 @@ export default function AdminHousekeepingClient({
           const moveMeta = MOVEMENT_BADGES[item.movement];
           const draft = drafts[item.roomId] ?? {
             assignedTo: item.assignedTo,
+            assignedCleanerEmail: item.assignedCleanerEmail,
             notes: item.housekeepingNotes,
           };
           const isBusy = busyRoomId === item.roomId;
+          const isNotifying = notifyingRoomId === item.roomId;
 
           return (
             <div
@@ -617,58 +705,108 @@ export default function AdminHousekeepingClient({
                 })}
               </div>
 
-              {/* Attendant Assignment & Housekeeping Notes */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2 border-t border-outline-variant/60">
-                <div className="sm:col-span-4">
+              {/* Attendant Assignment, Cleaner Email & Housekeeping Notes */}
+              <div className="space-y-2.5 pt-2 border-t border-outline-variant/60">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <div className="sm:col-span-4">
+                    <input
+                      type="text"
+                      placeholder="Assigned attendant..."
+                      value={draft.assignedTo}
+                      onChange={(e) =>
+                        setDrafts((prev) => ({
+                          ...prev,
+                          [item.roomId]: {
+                            ...draft,
+                            assignedTo: e.target.value,
+                          },
+                        }))
+                      }
+                      className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3 py-1.5 font-body text-body-sm text-on-surface focus:outline-none focus:border-primary"
+                    />
+                  </div>
+                  <div className="sm:col-span-6">
+                    <input
+                      type="text"
+                      placeholder="Housekeeping notes (crib, extra towels, maintenance)..."
+                      value={draft.notes}
+                      onChange={(e) =>
+                        setDrafts((prev) => ({
+                          ...prev,
+                          [item.roomId]: {
+                            ...draft,
+                            notes: e.target.value,
+                          },
+                        }))
+                      }
+                      className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3 py-1.5 font-body text-body-sm text-on-surface focus:outline-none focus:border-primary"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        handleSaveRoom(item.roomId, item.housekeepingStatus, draft)
+                      }
+                      className="w-full inline-flex items-center justify-center gap-1 rounded-sm bg-surface-container-low hover:bg-primary hover:text-on-primary border border-outline-variant px-3 py-1.5 font-label text-[10px] uppercase text-primary transition-colors"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <UserCheck className="h-3.5 w-3.5" />
+                      )}
+                      Save
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <input
-                    type="text"
-                    placeholder="Assigned attendant..."
-                    value={draft.assignedTo}
+                    type="email"
+                    placeholder={
+                      housekeepingNotifyEmails
+                        ? `Suite cleaner email (default: ${housekeepingNotifyEmails.split(",")[0].trim()})`
+                        : "Suite cleaner email (or set default in Settings)..."
+                    }
+                    value={draft.assignedCleanerEmail}
                     onChange={(e) =>
                       setDrafts((prev) => ({
                         ...prev,
                         [item.roomId]: {
                           ...draft,
-                          assignedTo: e.target.value,
+                          assignedCleanerEmail: e.target.value,
                         },
                       }))
                     }
-                    className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3 py-1.5 font-body text-body-sm text-on-surface focus:outline-none focus:border-primary"
+                    className="flex-1 min-w-[200px] rounded-sm border border-outline-variant bg-surface-bright px-3 py-1.5 font-body text-xs text-on-surface focus:outline-none focus:border-primary"
                   />
-                </div>
-                <div className="sm:col-span-6">
-                  <input
-                    type="text"
-                    placeholder="Housekeeping notes (crib, extra towels, maintenance)..."
-                    value={draft.notes}
-                    onChange={(e) =>
-                      setDrafts((prev) => ({
-                        ...prev,
-                        [item.roomId]: {
-                          ...draft,
-                          notes: e.target.value,
-                        },
-                      }))
-                    }
-                    className="w-full rounded-sm border border-outline-variant bg-surface-bright px-3 py-1.5 font-body text-body-sm text-on-surface focus:outline-none focus:border-primary"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() =>
-                      handleSaveRoom(item.roomId, item.housekeepingStatus, draft)
-                    }
-                    className="w-full inline-flex items-center justify-center gap-1 rounded-sm bg-surface-container-low hover:bg-primary hover:text-on-primary border border-outline-variant px-3 py-1.5 font-label text-[10px] uppercase text-primary transition-colors"
-                  >
-                    {isBusy ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <UserCheck className="h-3.5 w-3.5" />
+                  <div className="flex items-center gap-2">
+                    {item.lastCleaningAlertAt && (
+                      <span className="font-label text-[10px] uppercase text-on-surface-variant">
+                        Alerted{" "}
+                        {new Date(item.lastCleaningAlertAt).toLocaleTimeString(
+                          "en-CA",
+                          { hour: "numeric", minute: "2-digit" }
+                        )}
+                      </span>
                     )}
-                    Save
-                  </button>
+                    <button
+                      type="button"
+                      disabled={isNotifying || isPending}
+                      onClick={() =>
+                        handleNotifyCleaner(item.roomId, item.roomName)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-full border border-secondary/40 bg-secondary-container/40 hover:bg-secondary hover:text-on-secondary px-3 py-1 font-label text-[10px] uppercase text-secondary transition-colors disabled:opacity-50"
+                    >
+                      {isNotifying ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Bell className="h-3 w-3" />
+                      )}
+                      Notify Cleaner
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
