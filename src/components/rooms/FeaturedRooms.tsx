@@ -1,44 +1,13 @@
-"use client";
-
-import { useEffect, useState } from "react";
-import { getFeaturedRooms } from "@/lib/services/roomService";
 import type { SuiteRecord } from "@/lib/types/rooms";
 import RoomCard from "@/components/rooms/RoomCard";
-import { Loader2, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
-export default function FeaturedRooms() {
-  const [rooms, setRooms] = useState<SuiteRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+interface FeaturedRoomsProps {
+  rooms: SuiteRecord[];
+}
 
-  useEffect(() => {
-    async function fetchRooms() {
-      try {
-        const data = await getFeaturedRooms();
-        const featuredOnly = data.filter(
-          (r) => r.is_featured === true && r.status === "active"
-        );
-        setRooms(featuredOnly.slice(0, 3));
-      } catch (err) {
-        console.error("Error fetching featured rooms:", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchRooms();
-  }, []);
-
-  if (loading) {
-    return (
-      <section className="py-20 bg-surface-container-low border-y border-outline-variant flex flex-col items-center justify-center gap-3">
-        <Loader2 className="h-7 w-7 animate-spin text-primary" />
-        <p className="font-label text-label-md text-on-surface-variant uppercase">
-          Loading Signature Suites
-        </p>
-      </section>
-    );
-  }
-
+export default function FeaturedRooms({ rooms }: FeaturedRoomsProps) {
   if (rooms.length === 0) return null;
 
   return (

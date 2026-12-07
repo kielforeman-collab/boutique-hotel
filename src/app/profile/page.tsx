@@ -22,6 +22,7 @@ import {
   Search,
   Wallet,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { signOutAction } from "@/app/(auth)/login/actions";
@@ -144,12 +145,15 @@ export default async function ProfilePage() {
           <aside className="lg:col-span-4 space-y-5">
             <div className="bg-surface-container-lowest rounded-md p-6 md:p-8 border border-outline-variant flex flex-col items-center text-center">
               <div className="relative mb-5">
-                <div className="h-28 w-28 rounded-full overflow-hidden border-2 border-outline-variant bg-surface-container-low">
+                <div className="relative h-28 w-28 rounded-full overflow-hidden border-2 border-outline-variant bg-surface-container-low">
                   {userAvatar ? (
-                    <img
+                    <Image
                       src={userAvatar}
                       alt={fullName}
-                      className="w-full h-full object-cover"
+                      fill
+                      unoptimized
+                      sizes="112px"
+                      className="object-cover"
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center bg-surface-container text-primary">
@@ -342,10 +346,12 @@ export default async function ProfilePage() {
                           {/* Suite Thumbnail */}
                           <div className="relative h-36 w-full md:w-44 rounded-sm overflow-hidden border border-outline-variant shrink-0 bg-surface-container">
                             {room?.image_url && (
-                              <img
+                              <Image
                                 src={room.image_url}
                                 alt={room.name || "Suite"}
-                                className="object-cover w-full h-full"
+                                fill
+                                sizes="(max-width: 768px) 100vw, 176px"
+                                className="object-cover"
                               />
                             )}
                           </div>

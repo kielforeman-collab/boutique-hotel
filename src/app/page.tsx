@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { isLocalDevMode } from "@/lib/localDevMode";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
+import { getCachedFeaturedSuites } from "@/lib/services/roomServerService";
 import HotelGuide from "@/components/guide/HotelGuide";
 import HeroSection from "@/components/hero/HeroSection";
 import FeaturedRooms from "@/components/rooms/FeaturedRooms";
@@ -19,7 +20,10 @@ export default async function Home() {
     redirect("/setup");
   }
 
-  const settings = await getPublicHotelSettings();
+  const [settings, featuredSuites] = await Promise.all([
+    getPublicHotelSettings(),
+    getCachedFeaturedSuites(3),
+  ]);
 
   return (
     <div className="bg-surface">
@@ -38,7 +42,7 @@ export default async function Home() {
         <AvailabilitySearchBar redirectToRooms />
       </section>
 
-      <FeaturedRooms />
+      <FeaturedRooms rooms={featuredSuites} />
       <HotelGuide />
     </div>
   );

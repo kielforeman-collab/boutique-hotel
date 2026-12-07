@@ -1,5 +1,6 @@
 import "server-only";
 
+import { unstable_cache } from "next/cache";
 import { createAdminClient } from "@/utils/supabase/admin";
 import type {
   AddonPricingMode,
@@ -10,6 +11,8 @@ import type {
   RateRuleType,
   StayAddonRecord,
 } from "@/lib/types/revenue";
+
+export const REVENUE_CONFIG_CACHE_TAG = "revenue-config";
 
 function normalizeRateRule(raw: Record<string, unknown>): RateRuleRecord {
   return {
@@ -64,11 +67,7 @@ function normalizeStayAddon(raw: Record<string, unknown>): StayAddonRecord {
   };
 }
 
-/**
- * Loads active dynamic rate rules and checkout stay add-ons.
- * Gracefully degrades to empty arrays if pre-migration DB lacks the tables.
- */
-export async function loadActiveRevenueConfig(): Promise<{
+async function fetchActiveRevenueConfigUncached(): Promise<{
   rateRules: RateRuleRecord[];
   stayAddons: StayAddonRecord[];
 }> {
@@ -104,6 +103,19 @@ export async function loadActiveRevenueConfig(): Promise<{
     return { rateRules: [], stayAddons: [] };
   }
 }
+
+/**
+ * Loads active dynamic rate rules and checkout stay add-ons (cached 60s, invalidated on admin edits).
+ * Gracefully degrades to empty arrays if pre-migration DB lacks the tables.
+ */
+export const loadActiveRevenueConfig = unstable_cache(
+  fetchActiveRevenueConfigUncached,
+  ["active-revenue-config"],
+  {
+    tags: [REVENUE_CONFIG_CACHE_TAG],
+    revalidate: 60,
+  }
+);
 
 /**
  * Server-side exact case-insensitive promo code lookup.

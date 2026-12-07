@@ -16,18 +16,21 @@ const wixDisplay = Wix_Madefor_Display({
   variable: "--font-wix-display",
   subsets: ["latin"],
   weight: ["500", "600"],
+  display: "swap",
 });
 
 const instrumentSans = Instrument_Sans({
   variable: "--font-instrument-sans",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
+  display: "swap",
 });
 
 const redHatMono = Red_Hat_Mono({
   variable: "--font-red-hat-mono",
   subsets: ["latin"],
   weight: ["400", "500", "600"],
+  display: "swap",
 });
 
 export const metadata: Metadata = {

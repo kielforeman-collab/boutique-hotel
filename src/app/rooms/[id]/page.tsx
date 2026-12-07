@@ -51,8 +51,28 @@ import {
   type AmenityGroup,
   type SuiteRecord,
 } from "@/lib/types/rooms";
-import SuiteGalleryLightbox from "@/components/rooms/SuiteGalleryLightbox";
-import AvailabilityDatePicker from "@/components/rooms/AvailabilityDatePicker";
+import dynamic from "next/dynamic";
+
+const SuiteGalleryLightbox = dynamic(
+  () => import("@/components/rooms/SuiteGalleryLightbox"),
+  {
+    loading: () => (
+      <div className="w-full aspect-[16/9] rounded-md bg-surface-container border border-outline-variant animate-pulse" />
+    ),
+  }
+);
+
+const AvailabilityDatePicker = dynamic(
+  () => import("@/components/rooms/AvailabilityDatePicker"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-64 rounded-md bg-surface-container-low border border-outline-variant flex items-center justify-center font-label text-label-sm uppercase text-on-surface-variant">
+        Loading Calendar...
+      </div>
+    ),
+  }
+);
 
 const AMENITY_ICONS: Record<AmenityDefinition["icon"], LucideIcon> = {
   wifi: Wifi,

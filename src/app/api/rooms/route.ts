@@ -40,14 +40,9 @@ export async function GET(request: NextRequest) {
 
     if (idOrSlug) {
       const lookupByUuid = isUuidString(idOrSlug);
-      const roomQuery = lookupByUuid
-        ? admin.from("rooms").select("*").eq("id", idOrSlug).maybeSingle()
-        : admin.from("rooms").select("*").eq("slug", idOrSlug).maybeSingle();
-
-      const [{ data, error }, { data: allRooms }] = await Promise.all([
-        roomQuery,
-        admin.from("rooms").select("id, name, slug, category, price_per_night, status"),
-      ]);
+      const { data, error } = lookupByUuid
+        ? await admin.from("rooms").select("*").eq("id", idOrSlug).maybeSingle()
+        : await admin.from("rooms").select("*").eq("slug", idOrSlug).maybeSingle();
 
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });
@@ -72,14 +67,23 @@ export async function GET(request: NextRequest) {
           .eq("room_id", roomId),
       ]);
 
+      const rawConnections = connectionsRes.error ? [] : (connectionsRes.data ?? []);
+      const connectedIds = rawConnections
+        .map((c) => String(c.connected_room_id))
+        .filter(Boolean);
+
       const roomMap = new Map<string, Record<string, unknown>>();
-      for (const r of allRooms ?? []) {
-        roomMap.set(String(r.id), r as Record<string, unknown>);
+      if (connectedIds.length > 0) {
+        const { data: targetRooms } = await admin
+          .from("rooms")
+          .select("id, name, slug, category, price_per_night, status")
+          .in("id", connectedIds);
+        for (const r of targetRooms ?? []) {
+          roomMap.set(String(r.id), r as Record<string, unknown>);
+        }
       }
 
-      const connectedRooms: ConnectedRoomSummary[] = (
-        connectionsRes.error ? [] : (connectionsRes.data ?? [])
-      )
+      const connectedRooms: ConnectedRoomSummary[] = rawConnections
         .map((c) => {
           const target = roomMap.get(String(c.connected_room_id));
           if (!target) return null;
@@ -107,7 +111,11 @@ export async function GET(request: NextRequest) {
         connectedRooms
       );
 
-      return NextResponse.json({ room: normalized });
+      const headers: HeadersInit = allowDrafts
+        ? { "Cache-Control": "private, no-store" }
+        : { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120" };
+
+      return NextResponse.json({ room: normalized }, { headers });
     }
 
     let query = admin.from("rooms").select("*");
@@ -181,7 +189,11 @@ export async function GET(request: NextRequest) {
         return b.created_at.localeCompare(a.created_at);
       });
 
-    return NextResponse.json({ rooms: hydrated });
+    const headers: HeadersInit = allowDrafts
+      ? { "Cache-Control": "private, no-store" }
+      : { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120" };
+
+    return NextResponse.json({ rooms: hydrated }, { headers });
   } catch (err) {
     return NextResponse.json(
       {

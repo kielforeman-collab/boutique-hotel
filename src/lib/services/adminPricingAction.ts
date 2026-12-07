@@ -1,8 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
+import { REVENUE_CONFIG_CACHE_TAG } from "@/lib/services/revenueService";
 import {
   CreatePromoCodeSchema,
   CreateRateRuleSchema,
@@ -28,6 +29,7 @@ async function requireAdmin() {
 }
 
 function revalidatePricingViews() {
+  revalidateTag(REVENUE_CONFIG_CACHE_TAG, "max");
   revalidatePath("/admin/pricing");
   revalidatePath("/rooms");
 }

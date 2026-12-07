@@ -1,11 +1,12 @@
 "use server";
 
 import crypto from "node:crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { slugifyRoomName, sortRoomImages } from "@/lib/services/roomUtils";
+import { ROOMS_CATALOG_CACHE_TAG } from "@/lib/services/roomServerService";
 import {
   ROOM_IMAGE_CATEGORIES,
   UpdateRoomDetailsSchema,
@@ -55,6 +56,7 @@ async function requireAdmin() {
 }
 
 function revalidateRoomViews(roomId?: string, slug?: string) {
+  revalidateTag(ROOMS_CATALOG_CACHE_TAG, "max");
   revalidatePath("/");
   revalidatePath("/rooms");
   revalidatePath("/admin/rooms");

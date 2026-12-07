@@ -22,10 +22,23 @@ import {
   Check,
   X,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import SquarePaymentForm from "@/components/checkout/SquarePaymentForm";
 import AvailabilityDatePicker from "@/components/rooms/AvailabilityDatePicker";
+
+const SquarePaymentForm = dynamic(
+  () => import("@/components/checkout/SquarePaymentForm"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-44 rounded-md bg-surface-container-low border border-outline-variant flex items-center justify-center gap-2 font-label text-label-sm uppercase text-on-surface-variant">
+        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+        Loading Secure Square Payment Fields...
+      </div>
+    ),
+  }
+);
 import { formatShortDisplayDate } from "@/lib/services/searchUtils";
 import {
   ARRIVAL_TIME_OPTIONS,
