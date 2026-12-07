@@ -118,12 +118,114 @@ export async function createAdminRoom(formData: FormData) {
     revalidatePath("/");
     revalidatePath("/rooms");
     revalidatePath("/admin/rooms");
+    revalidatePath("/admin/calendar");
+    revalidatePath("/admin/reports");
+    revalidatePath("/admin/channels");
 
     return { success: true };
   } catch (err) {
     return {
       success: false,
       error: err instanceof Error ? err.message : "Failed to create suite.",
+    };
+  }
+}
+
+const UpdateRoomSchema = CreateRoomSchema.extend({
+  id: z.string().uuid("Valid suite ID is required."),
+});
+
+export async function updateAdminRoom(formData: FormData) {
+  try {
+    await requireAdmin();
+
+    const parsed = UpdateRoomSchema.safeParse({
+      id: formData.get("id"),
+      name: formData.get("name"),
+      description: formData.get("description"),
+      price_per_night: formData.get("price_per_night"),
+      category: formData.get("category"),
+      capacity: formData.get("capacity") ?? 2,
+      is_featured: formData.get("is_featured") === "true",
+    });
+
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: parsed.error.issues[0]?.message || "Invalid suite details.",
+      };
+    }
+
+    const { id, ...fields } = parsed.data;
+    const admin = createAdminClient();
+    const patch: Record<string, unknown> = { ...fields };
+
+    const imageEntry = formData.get("image");
+    if (imageEntry instanceof File && imageEntry.size > 0) {
+      if (imageEntry.size > MAX_IMAGE_BYTES) {
+        return {
+          success: false,
+          error: "Image exceeds maximum allowed size of 5 MB.",
+        };
+      }
+
+      const safeExt = ALLOWED_IMAGE_TYPES[imageEntry.type];
+      if (!safeExt) {
+        return {
+          success: false,
+          error:
+            "Unsupported image format. Please upload JPG, PNG, WebP, or AVIF.",
+        };
+      }
+
+      const filePath = `room-photos/${crypto.randomUUID()}.${safeExt}`;
+      const arrayBuffer = await imageEntry.arrayBuffer();
+
+      const { error: uploadError } = await admin.storage
+        .from("room-images")
+        .upload(filePath, arrayBuffer, {
+          contentType: imageEntry.type,
+          upsert: false,
+        });
+
+      if (uploadError) {
+        return { success: false, error: uploadError.message };
+      }
+
+      const {
+        data: { publicUrl },
+      } = admin.storage.from("room-images").getPublicUrl(filePath);
+      patch.image_url = publicUrl;
+    }
+
+    const { data: updated, error: updateError } = await admin
+      .from("rooms")
+      .update(patch)
+      .eq("id", id)
+      .select("*")
+      .single();
+
+    if (updateError || !updated) {
+      return {
+        success: false,
+        error: updateError?.message || "Failed to update suite.",
+      };
+    }
+
+    revalidatePath("/");
+    revalidatePath("/rooms");
+    revalidatePath(`/rooms/${id}`);
+    revalidatePath(`/checkout/${id}`);
+    revalidatePath("/admin/rooms");
+    revalidatePath("/admin/calendar");
+    revalidatePath("/admin/reports");
+    revalidatePath("/admin/channels");
+
+    return { success: true, room: updated };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to update suite.",
     };
   }
 }

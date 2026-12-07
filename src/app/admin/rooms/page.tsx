@@ -6,6 +6,7 @@ import Image from 'next/image';
 import { getAllRooms } from '@/lib/services/roomService';
 import {
   deleteAdminRoom,
+  updateAdminRoom,
   updateRoomConnections,
 } from '@/lib/services/adminRoomAction';
 import { toast } from 'sonner';
@@ -17,6 +18,10 @@ import {
   Hotel,
   AlertCircle,
   Link2,
+  Pencil,
+  Save,
+  Star,
+  UploadCloud,
   X,
 } from 'lucide-react';
 
@@ -29,8 +34,11 @@ interface ConnectedRoomSummary {
 interface Room {
   id: string;
   name: string;
+  description?: string;
   price_per_night: number;
   category: string;
+  capacity?: number;
+  is_featured?: boolean;
   image_url: string;
   connected_rooms?: ConnectedRoomSummary[];
 }
@@ -38,12 +46,26 @@ interface Room {
 export default function AdminRoomsPage() {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Adjoining suites modal state
   const [editingLinksFor, setEditingLinksFor] = useState<Room | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [connectionNote, setConnectionNote] = useState(
     'Connecting interior door'
   );
   const [savingLinks, setSavingLinks] = useState(false);
+
+  // Edit room modal state
+  const [editingRoom, setEditingRoom] = useState<Room | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editPrice, setEditPrice] = useState('');
+  const [editCategory, setEditCategory] = useState('Luxury');
+  const [editCapacity, setEditCapacity] = useState(2);
+  const [editFeatured, setEditFeatured] = useState(false);
+  const [editImageFile, setEditImageFile] = useState<File | null>(null);
+  const [editImagePreview, setEditImagePreview] = useState<string>('');
+  const [savingRoom, setSavingRoom] = useState(false);
 
   const reloadRooms = async () => {
     const data = await getAllRooms();
@@ -69,6 +91,58 @@ export default function AdminRoomsPage() {
       active = false;
     };
   }, []);
+
+  const openEditModal = (room: Room) => {
+    setEditingRoom(room);
+    setEditName(room.name);
+    setEditDescription(room.description || '');
+    setEditPrice(String(room.price_per_night));
+    setEditCategory(room.category || 'Luxury');
+    setEditCapacity(Number(room.capacity || 2));
+    setEditFeatured(Boolean(room.is_featured));
+    setEditImageFile(null);
+    setEditImagePreview(room.image_url || '');
+  };
+
+  const handleEditImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setEditImageFile(file);
+      setEditImagePreview(URL.createObjectURL(file));
+    }
+  };
+
+  const handleSaveRoomEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRoom) return;
+
+    try {
+      setSavingRoom(true);
+      const payload = new FormData();
+      payload.set('id', editingRoom.id);
+      payload.set('name', editName);
+      payload.set('description', editDescription);
+      payload.set('price_per_night', editPrice);
+      payload.set('category', editCategory);
+      payload.set('capacity', String(editCapacity));
+      payload.set('is_featured', String(editFeatured));
+      if (editImageFile) {
+        payload.set('image', editImageFile);
+      }
+
+      const res = await updateAdminRoom(payload);
+      if (!res.success) {
+        toast.error(res.error || 'Could not update suite.');
+        return;
+      }
+
+      await reloadRooms();
+      toast.success('Suite updated successfully.');
+      setEditingRoom(null);
+    } finally {
+      setSavingRoom(false);
+    }
+  };
 
   const openConnectionsModal = (room: Room) => {
     setEditingLinksFor(room);
@@ -226,6 +300,14 @@ export default function AdminRoomsPage() {
                     <td className="px-6 py-6 text-right">
                       <div className="inline-flex items-center justify-end gap-2">
                         <button
+                          onClick={() => openEditModal(room)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 p-2.5 md:px-4 md:py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-900 hover:text-white transition-all duration-200 border border-slate-200 shadow-sm"
+                          title="Edit Suite"
+                        >
+                          <Pencil className="h-4 w-4" />
+                          <span className="hidden lg:inline">Edit</span>
+                        </button>
+                        <button
                           onClick={() => openConnectionsModal(room)}
                           className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 p-2.5 md:px-4 md:py-2.5 text-xs font-bold text-amber-800 hover:bg-amber-600 hover:text-white transition-all duration-200 border border-amber-200 shadow-sm"
                           title="Manage Adjoining Suites"
@@ -345,6 +427,184 @@ export default function AdminRoomsPage() {
               </Button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Edit Suite Modal */}
+      {editingRoom && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSaveRoomEdit}
+            className="w-full max-w-2xl rounded-3xl bg-white p-6 md:p-8 shadow-2xl border border-slate-200 space-y-5 my-auto"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-widest text-amber-600">
+                  Edit Suite Details
+                </p>
+                <h2 className="text-xl font-black text-slate-900 mt-0.5">
+                  {editingRoom.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingRoom(null)}
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-900 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  Suite Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  Nightly Rate (CAD) *
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="0.01"
+                  value={editPrice}
+                  onChange={(e) => setEditPrice(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  Category
+                </label>
+                <select
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                  <option value="Standard">Standard</option>
+                  <option value="Suite">Suite</option>
+                  <option value="Luxury">Luxury</option>
+                  {!['Standard', 'Suite', 'Luxury'].includes(editCategory) && (
+                    <option value={editCategory}>{editCategory}</option>
+                  )}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  Guest Capacity
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  required
+                  value={editCapacity}
+                  onChange={(e) =>
+                    setEditCapacity(Math.max(1, parseInt(e.target.value, 10) || 1))
+                  }
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="sm:col-span-2 space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">
+                  Description *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+
+              <div className="sm:col-span-2 flex items-center justify-between p-3.5 rounded-2xl bg-amber-50/60 border border-amber-100">
+                <label
+                  htmlFor="edit-featured"
+                  className="flex items-center gap-2 text-xs font-bold text-amber-900 cursor-pointer"
+                >
+                  <Star className="h-4 w-4 fill-amber-400 text-amber-500" />
+                  Feature this suite on the homepage
+                </label>
+                <input
+                  id="edit-featured"
+                  type="checkbox"
+                  checked={editFeatured}
+                  onChange={(e) => setEditFeatured(e.target.checked)}
+                  className="h-5 w-5 accent-amber-600 cursor-pointer"
+                />
+              </div>
+
+              <div className="sm:col-span-2 space-y-2">
+                <label className="text-xs font-bold text-slate-700">
+                  Suite Photo (optional — leave unchanged to keep current photo)
+                </label>
+                <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 rounded-2xl border border-slate-200 bg-slate-50">
+                  {editImagePreview && (
+                    <div className="relative h-20 w-28 rounded-xl overflow-hidden border border-slate-200 shrink-0 bg-white">
+                      <Image
+                        src={editImagePreview}
+                        alt={editName || 'Suite preview'}
+                        fill
+                        unoptimized={editImagePreview.startsWith('blob:')}
+                        sizes="112px"
+                        className="object-cover"
+                      />
+                    </div>
+                  )}
+                  <label className="flex-1 w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-dashed border-slate-300 bg-white hover:border-slate-900 cursor-pointer text-xs font-bold text-slate-700 transition-colors">
+                    <UploadCloud className="h-4 w-4 text-amber-600" />
+                    {editImageFile
+                      ? editImageFile.name
+                      : 'Upload Replacement Image (JPG, PNG, WebP, AVIF)'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      onChange={handleEditImageChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingRoom(null)}
+                className="rounded-xl"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={savingRoom}
+                className="rounded-xl bg-slate-900 hover:bg-amber-600 text-white font-bold"
+              >
+                {savingRoom ? (
+                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                ) : (
+                  <Save className="h-4 w-4 mr-2" />
+                )}
+                Save Changes
+              </Button>
+            </div>
+          </form>
         </div>
       )}
     </div>
