@@ -15,6 +15,7 @@ import {
   findAvailabilityConflict,
   formatConflictMessage,
 } from "@/lib/services/availabilityUtils";
+import { validateSuiteStayEligibility } from "@/lib/services/roomUtils";
 import type { PaymentPlan } from "@/lib/types/payments";
 
 export const runtime = "nodejs";
@@ -46,8 +47,10 @@ export async function GET(
 
     const squareConfig = extractActiveSquarePublicConfig(settings);
 
-    let available = true;
-    let dateError: string | null = null;
+    let available = String(room.status ?? "active") === "active";
+    let dateError: string | null = available
+      ? null
+      : "This suite is not currently available for online booking.";
     let pricing = calculateInclusiveStayPricing({
       nightlyRateDollars: Number(room.price_per_night),
       nights: 1,
@@ -56,19 +59,35 @@ export async function GET(
     });
 
     if (checkIn && checkOut) {
-      const dateCheck = parseAndValidateStayDates(checkIn, checkOut);
+      const maxSuiteNights = Math.max(1, Number(room.max_nights ?? 60) || 60);
+      const dateCheck = parseAndValidateStayDates(
+        checkIn,
+        checkOut,
+        maxSuiteNights
+      );
       if (!dateCheck.ok) {
         available = false;
         dateError = dateCheck.error;
       } else {
-        const conflict = findAvailabilityConflict(
-          checkIn,
-          checkOut,
-          blockedRanges
-        );
-        available = conflict === null;
-        if (conflict) {
-          dateError = formatConflictMessage(conflict);
+        const stayCheck = validateSuiteStayEligibility({
+          status: room.status ? String(room.status) : "active",
+          minNights: Number(room.min_nights ?? 1),
+          maxNights: maxSuiteNights,
+          nights: dateCheck.nights,
+        });
+        if (!stayCheck.ok) {
+          available = false;
+          dateError = stayCheck.error;
+        } else {
+          const conflict = findAvailabilityConflict(
+            checkIn,
+            checkOut,
+            blockedRanges
+          );
+          available = conflict === null;
+          if (conflict) {
+            dateError = formatConflictMessage(conflict);
+          }
         }
         pricing = calculateInclusiveStayPricing({
           nightlyRateDollars: Number(room.price_per_night),
@@ -86,6 +105,9 @@ export async function GET(
         category: room.category,
         image_url: room.image_url,
         price_per_night: Number(room.price_per_night),
+        status: String(room.status ?? "active"),
+        min_nights: Number(room.min_nights ?? 1),
+        max_nights: Number(room.max_nights ?? 60),
       },
       available,
       dateError,

@@ -15,6 +15,7 @@ import { LOCAL_USERS } from "@/lib/localDevMode";
 interface LocalDbSchema {
   profiles: Array<Record<string, unknown>>;
   rooms: Array<Record<string, unknown>>;
+  room_images: Array<Record<string, unknown>>;
   hotel_settings: Array<Record<string, unknown>>;
   bookings: Array<Record<string, unknown>>;
   booking_payments: Array<Record<string, unknown>>;
@@ -36,6 +37,10 @@ const UPLOADS_DIR = path.join(process.cwd(), "public", "uploads");
 
 function createInitialDb(): LocalDbSchema {
   const now = new Date().toISOString();
+  const room1 = "11111111-1111-4111-8111-111111111101";
+  const room2 = "11111111-1111-4111-8111-111111111102";
+  const room3 = "11111111-1111-4111-8111-111111111103";
+
   return {
     profiles: [
       {
@@ -55,42 +60,291 @@ function createInitialDb(): LocalDbSchema {
     ],
     rooms: [
       {
-        id: "11111111-1111-4111-8111-111111111101",
+        id: room1,
+        slug: "the-laurentian-penthouse",
+        room_number: "PH-01",
         name: "The Laurentian Penthouse",
+        short_description:
+          "Top-floor corner penthouse with panoramic Coal Harbour & North Shore Mountain terrace.",
         description:
-          "Expansive top-floor sanctuary with panoramic city views, private terrace, heated marble floors, and dedicated concierge service.",
+          "Expansive top-floor sanctuary overlooking Coal Harbour and the North Shore Mountains, featuring a private wraparound terrace, gas fireplace, heated Calacatta marble floors, deep soaking tub, and dedicated concierge service.",
         price_per_night: 540,
         category: "Luxury",
+        status: "active",
         capacity: 4,
+        max_adults: 4,
+        max_children: 2,
+        size_sqft: 1280,
+        bathrooms: 2.0,
+        floor_label: "Penthouse Floor",
+        view_type: "Ocean & Mountain View",
+        bed_configuration: [
+          { type: "king", count: 1 },
+          { type: "sofa_bed", count: 1 },
+        ],
+        amenities: [
+          "italian_linens",
+          "blackout_drapes",
+          "climate_control",
+          "fireplace",
+          "soundproofing",
+          "soaking_tub",
+          "rain_shower",
+          "heated_floors",
+          "robes_slippers",
+          "gigabit_wifi",
+          "smart_tv",
+          "workspace",
+          "in_room_safe",
+          "espresso_bar",
+          "curated_minibar",
+          "room_service",
+          "private_terrace",
+          "floor_to_ceiling_windows",
+        ],
+        highlights: [
+          "Private wraparound terrace with North Shore views",
+          "Heated Calacatta marble bathroom & deep soaking tub",
+          "Curated Okanagan Valley wine bar & espresso station",
+        ],
+        pet_friendly: true,
+        accessible: false,
+        smoking_allowed: false,
+        min_nights: 1,
+        max_nights: 30,
+        sort_order: 1,
         image_url:
           "https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=1400&q=80",
         is_featured: true,
         created_at: now,
+        updated_at: now,
       },
       {
-        id: "11111111-1111-4111-8111-111111111102",
+        id: room2,
+        slug: "harbour-view-king-suite",
+        room_number: "804",
         name: "Harbour View King Suite",
+        short_description:
+          "Sunlit waterfront corner suite with floor-to-ceiling windows and spa soaking tub.",
         description:
-          "Sunlit corner suite featuring a bespoke king bed, deep soaking tub, artisan espresso bar, and tranquil waterfront vistas.",
+          "Sunlit corner suite above Burrard Inlet featuring a bespoke king bed dressed in Frette Italian linens, freestanding soaking tub, artisan Vancouver espresso bar, and tranquil waterfront vistas.",
         price_per_night: 320,
         category: "Suite",
+        status: "active",
         capacity: 2,
+        max_adults: 2,
+        max_children: 1,
+        size_sqft: 640,
+        bathrooms: 1.5,
+        floor_label: "Floor 8",
+        view_type: "Harbour View",
+        bed_configuration: [{ type: "king", count: 1 }],
+        amenities: [
+          "italian_linens",
+          "blackout_drapes",
+          "climate_control",
+          "soundproofing",
+          "soaking_tub",
+          "rain_shower",
+          "robes_slippers",
+          "gigabit_wifi",
+          "smart_tv",
+          "workspace",
+          "in_room_safe",
+          "espresso_bar",
+          "curated_minibar",
+          "floor_to_ceiling_windows",
+        ],
+        highlights: [
+          "Corner floor-to-ceiling Burrard Inlet vistas",
+          "Freestanding deep soaking tub & rain shower",
+          "Locally roasted Vancouver espresso bar",
+        ],
+        pet_friendly: true,
+        accessible: true,
+        smoking_allowed: false,
+        min_nights: 1,
+        max_nights: 60,
+        sort_order: 2,
         image_url:
           "https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1400&q=80",
         is_featured: true,
         created_at: now,
+        updated_at: now,
       },
       {
-        id: "11111111-1111-4111-8111-111111111103",
+        id: room3,
+        slug: "heritage-garden-loft",
+        room_number: "302",
         name: "Heritage Garden Loft",
+        short_description:
+          "Architectural courtyard loft with custom Pacific Northwest oak millwork.",
         description:
-          "Warm architectural loft overlooking the private courtyard garden with custom oak millwork and spa-inspired rain shower.",
+          "Warm architectural loft overlooking our cedar-lined private courtyard garden, designed with custom Pacific Northwest white-oak millwork, spa-inspired rain shower, and quiet workspace.",
         price_per_night: 245,
         category: "Standard",
+        status: "active",
         capacity: 2,
+        max_adults: 2,
+        max_children: 0,
+        size_sqft: 495,
+        bathrooms: 1.0,
+        floor_label: "Floor 3",
+        view_type: "Courtyard Garden",
+        bed_configuration: [{ type: "queen", count: 1 }],
+        amenities: [
+          "italian_linens",
+          "blackout_drapes",
+          "climate_control",
+          "rain_shower",
+          "robes_slippers",
+          "gigabit_wifi",
+          "smart_tv",
+          "workspace",
+          "in_room_safe",
+          "espresso_bar",
+          "roll_in_shower",
+        ],
+        highlights: [
+          "Quiet cedar courtyard garden views",
+          "Custom Pacific Northwest white-oak millwork",
+          "Step-free accessible rain shower & wide doorways",
+        ],
+        pet_friendly: false,
+        accessible: true,
+        smoking_allowed: false,
+        min_nights: 1,
+        max_nights: 60,
+        sort_order: 3,
         image_url:
           "https://images.unsplash.com/photo-1618773928121-c32242e63f39?auto=format&fit=crop&w=1400&q=80",
         is_featured: true,
+        created_at: now,
+        updated_at: now,
+      },
+    ],
+    room_images: [
+      // Laurentian Penthouse gallery
+      {
+        id: "33333333-3333-4333-8333-333333333101",
+        room_id: room1,
+        url: "https://images.unsplash.com/photo-1631049307264-da0ec9d70304?auto=format&fit=crop&w=1400&q=80",
+        storage_path: "",
+        alt_text: "The Laurentian Penthouse primary bedroom",
+        caption: "Primary king bedroom with bespoke walnut headboard",
+        category: "bedroom",
+        is_cover: true,
+        sort_order: 0,
+        created_at: now,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333102",
+        room_id: room1,
+        url: "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=1400&q=80",
+        storage_path: "",
+        alt_text: "The Laurentian Penthouse living lounge",
+        caption: "Sun-filled living lounge with seating area",
+        category: "living",
+        is_cover: false,
+        sort_order: 1,
+        created_at: now,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333103",
+        room_id: room1,
+        url: "https://images.unsplash.com/photo-1552321554-5fefe8c9ef14?auto=format&fit=crop&w=1400&q=80",
+        storage_path: "",
+        alt_text: "The Laurentian Penthouse marble spa bath",
+        caption: "Heated marble bathroom with freestanding soaking tub",
+        category: "bathroom",
+        is_cover: false,
+        sort_order: 2,
+        created_at: now,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333104",
+        room_id: room1,
+        url: "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&w=1400&q=80",
+        storage_path: "",
+        alt_text: "The Laurentian Penthouse terrace view",
+        caption: "Private upper-floor lounge and panoramic windows",
+        category: "view",
+        is_cover: false,
+        sort_order: 3,
+        created_at: now,
+      },
+      // Harbour View King Suite gallery
+      {
+        id: "33333333-3333-4333-8333-333333333201",
+        room_id: room2,
+        url: "https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=1400&q=80",
+        storage_path: "",
+        alt_text: "Harbour View King Suite bedroom",
+        caption: "Corner king suite dressed in Frette Italian linens",
+        category: "bedroom",
+        is_cover: true,
+        sort_order: 0,
+        created_at: now,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333202",
+        room_id: room2,
+        url: "https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=1400&q=80",
+        storage_path: "",
+        alt_text: "Harbour View King Suite bathroom",
+        caption: "Spa-inspired bathroom with deep soaking tub",
+        category: "bathroom",
+        is_cover: false,
+        sort_order: 1,
+        created_at: now,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333203",
+        room_id: room2,
+        url: "https://images.unsplash.com/photo-1578683010236-d716f9a3f461?auto=format&fit=crop&w=1400&q=80",
+        storage_path: "",
+        alt_text: "Harbour View King Suite seating nook",
+        caption: "Morning coffee nook with waterfront light",
+        category: "living",
+        is_cover: false,
+        sort_order: 2,
+        created_at: now,
+      },
+      // Heritage Garden Loft gallery
+      {
+        id: "33333333-3333-4333-8333-333333333301",
+        room_id: room3,
+        url: "https://images.unsplash.com/photo-1618773928121-c32242e63f39?auto=format&fit=crop&w=1400&q=80",
+        storage_path: "",
+        alt_text: "Heritage Garden Loft bedroom",
+        caption: "Warm Pacific Northwest oak millwork and queen bed",
+        category: "bedroom",
+        is_cover: true,
+        sort_order: 0,
+        created_at: now,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333302",
+        room_id: room3,
+        url: "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?auto=format&fit=crop&w=1400&q=80",
+        storage_path: "",
+        alt_text: "Heritage Garden Loft bath",
+        caption: "Step-free spa bathroom with rain shower",
+        category: "bathroom",
+        is_cover: false,
+        sort_order: 1,
+        created_at: now,
+      },
+      {
+        id: "33333333-3333-4333-8333-333333333303",
+        room_id: room3,
+        url: "https://images.unsplash.com/photo-1596394516093-501ba68a0ba6?auto=format&fit=crop&w=1400&q=80",
+        storage_path: "",
+        alt_text: "Heritage Garden Loft desk and details",
+        caption: "Quiet courtyard study desk and espresso station",
+        category: "amenity",
+        is_cover: false,
+        sort_order: 2,
         created_at: now,
       },
     ],
@@ -137,9 +391,21 @@ function readDb(): LocalDbSchema {
     const raw = fs.readFileSync(DB_FILE, "utf8");
     const parsed = JSON.parse(raw) as Partial<LocalDbSchema>;
     const defaults = createInitialDb();
+    const rooms = parsed.rooms ?? defaults.rooms;
+    const defaultImageRoomIds = new Set(defaults.room_images.map((i) => i.room_id));
+    const roomImages =
+      parsed.room_images && parsed.room_images.length > 0
+        ? parsed.room_images
+        : rooms.some((r) => defaultImageRoomIds.has(String(r.id)))
+          ? defaults.room_images.filter((img) =>
+              rooms.some((r) => String(r.id) === String(img.room_id))
+            )
+          : [];
+
     return {
       profiles: parsed.profiles ?? defaults.profiles,
-      rooms: parsed.rooms ?? defaults.rooms,
+      rooms,
+      room_images: roomImages,
       hotel_settings: parsed.hotel_settings ?? defaults.hotel_settings,
       bookings: parsed.bookings ?? [],
       booking_payments: parsed.booking_payments ?? [],
@@ -769,6 +1035,19 @@ export function createLocalSupabaseAdapter(options?: {
           getPublicUrl(filePath: string) {
             const filename = path.basename(filePath);
             return { data: { publicUrl: `/uploads/${filename}` } };
+          },
+          async remove(paths: string[]) {
+            for (const p of paths) {
+              const filename = path.basename(p);
+              if (!filename) continue;
+              const dest = path.join(UPLOADS_DIR, filename);
+              try {
+                if (fs.existsSync(dest)) fs.unlinkSync(dest);
+              } catch {
+                // Best-effort local cleanup
+              }
+            }
+            return { data: [], error: null };
           },
         };
       },

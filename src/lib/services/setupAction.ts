@@ -167,6 +167,7 @@ export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
         sourcesRes,
         blocksRes,
         channelsRes,
+        roomImagesRes,
         roomRes,
       ] = await Promise.all([
         admin.from("hotel_settings").select("id").limit(1),
@@ -179,6 +180,7 @@ export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
         admin.from("booking_sources").select("id").limit(1),
         admin.from("room_blocks").select("id").limit(1),
         admin.from("channel_connections").select("id").limit(1),
+        admin.from("room_images").select("id").limit(1),
         admin.from("rooms").select("id").limit(1).maybeSingle(),
       ]);
 
@@ -188,7 +190,10 @@ export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
       dbStatus.webhookEventsReady = !webhooksRes.error;
       dbStatus.vaultRpcReady = !vaultRes.error;
       dbStatus.pmsOperationsReady =
-        !sourcesRes.error && !blocksRes.error && !channelsRes.error;
+        !sourcesRes.error &&
+        !blocksRes.error &&
+        !channelsRes.error &&
+        !roomImagesRes.error;
       dbStatus.allReady =
         dbStatus.hotelSettingsReady &&
         dbStatus.bookingPaymentsReady &&

@@ -21,7 +21,7 @@ import {
   recomputeBookingRollup,
 } from "@/lib/services/bookingLedger";
 import { checkSuiteAvailability } from "@/lib/services/availabilityService";
-
+import { validateSuiteStayEligibility } from "@/lib/services/roomUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
 
 export const runtime = "nodejs";
@@ -147,6 +147,16 @@ export async function POST(request: NextRequest) {
 
     if (roomError || !room) {
       return NextResponse.json({ error: "Suite not found." }, { status: 404 });
+    }
+
+    const stayCheck = validateSuiteStayEligibility({
+      status: room.status ? String(room.status) : "active",
+      minNights: Number(room.min_nights ?? 1),
+      maxNights: Number(room.max_nights ?? 60),
+      nights: dateCheck.nights,
+    });
+    if (!stayCheck.ok) {
+      return NextResponse.json({ error: stayCheck.error }, { status: 400 });
     }
 
     const availability = await checkSuiteAvailability({

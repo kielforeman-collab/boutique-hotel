@@ -1,27 +1,53 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
+import {
+  isUuidString,
+  normalizeRoomRecord,
+} from "@/lib/services/roomUtils";
+import type { ConnectedRoomSummary } from "@/lib/types/rooms";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+async function isAdminSession(): Promise<boolean> {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return false;
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .single();
+    return profile?.role === "admin";
+  } catch {
+    return false;
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const id = searchParams.get("id");
+    const idOrSlug = (searchParams.get("id") || searchParams.get("slug") || "").trim();
     const featured = searchParams.get("featured");
+    const wantDrafts = searchParams.get("includeDrafts") === "true";
 
     const admin = createAdminClient();
+    const allowDrafts = wantDrafts ? await isAdminSession() : false;
 
-    if (id) {
-      const [{ data, error }, { data: connections }, { data: allRooms }] =
-        await Promise.all([
-          admin.from("rooms").select("*").eq("id", id).maybeSingle(),
-          admin
-            .from("room_connections")
-            .select("room_id, connected_room_id, connection_note")
-            .eq("room_id", id),
-          admin.from("rooms").select("id, name, category, price_per_night"),
-        ]);
+    if (idOrSlug) {
+      const lookupByUuid = isUuidString(idOrSlug);
+      const roomQuery = lookupByUuid
+        ? admin.from("rooms").select("*").eq("id", idOrSlug).maybeSingle()
+        : admin.from("rooms").select("*").eq("slug", idOrSlug).maybeSingle();
+
+      const [{ data, error }, { data: allRooms }] = await Promise.all([
+        roomQuery,
+        admin.from("rooms").select("id, name, slug, category, price_per_night, status"),
+      ]);
 
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });
@@ -30,30 +56,58 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: "Room not found" }, { status: 404 });
       }
 
+      if (String(data.status ?? "active") === "draft" && !allowDrafts) {
+        const isAdmin = await isAdminSession();
+        if (!isAdmin) {
+          return NextResponse.json({ error: "Room not found" }, { status: 404 });
+        }
+      }
+
+      const roomId = String(data.id);
+      const [imagesRes, connectionsRes] = await Promise.all([
+        admin.from("room_images").select("*").eq("room_id", roomId),
+        admin
+          .from("room_connections")
+          .select("room_id, connected_room_id, connection_note")
+          .eq("room_id", roomId),
+      ]);
+
       const roomMap = new Map<string, Record<string, unknown>>();
       for (const r of allRooms ?? []) {
         roomMap.set(String(r.id), r as Record<string, unknown>);
       }
 
-      const connected_rooms = (connections ?? [])
+      const connectedRooms: ConnectedRoomSummary[] = (
+        connectionsRes.error ? [] : (connectionsRes.data ?? [])
+      )
         .map((c) => {
           const target = roomMap.get(String(c.connected_room_id));
           if (!target) return null;
+          if (!allowDrafts && String(target.status ?? "active") === "draft") {
+            return null;
+          }
           return {
             id: String(target.id),
             name: String(target.name),
+            slug: target.slug ? String(target.slug) : undefined,
             category: String(target.category ?? ""),
             price_per_night: Number(target.price_per_night ?? 0),
             connection_note: String(
               c.connection_note ?? "Connecting interior door"
             ),
-          };
+          } as ConnectedRoomSummary;
         })
-        .filter(Boolean);
+        .filter((x): x is ConnectedRoomSummary => x !== null);
 
-      return NextResponse.json({
-        room: { ...data, connected_rooms },
-      });
+      const normalized = normalizeRoomRecord(
+        data as Record<string, unknown>,
+        imagesRes.error
+          ? []
+          : ((imagesRes.data ?? []) as Array<Record<string, unknown>>),
+        connectedRooms
+      );
+
+      return NextResponse.json({ room: normalized });
     }
 
     let query = admin.from("rooms").select("*");
@@ -61,53 +115,77 @@ export async function GET(request: NextRequest) {
       query = query.eq("is_featured", true);
     }
 
-    const [{ data, error }, { data: connections }] = await Promise.all([
+    const [roomsRes, imagesRes, connectionsRes] = await Promise.all([
       query.order("created_at", { ascending: false }),
+      admin.from("room_images").select("*"),
       admin
         .from("room_connections")
         .select("room_id, connected_room_id, connection_note"),
     ]);
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (roomsRes.error) {
+      return NextResponse.json(
+        { error: roomsRes.error.message },
+        { status: 500 }
+      );
     }
 
-    const roomsList = data ?? [];
+    const rawRooms = ((roomsRes.data ?? []) as Array<Record<string, unknown>>).filter(
+      (r) => allowDrafts || String(r.status ?? "active") !== "draft"
+    );
+
     const roomMap = new Map<string, Record<string, unknown>>();
-    for (const r of roomsList) {
-      roomMap.set(String(r.id), r as Record<string, unknown>);
+    for (const r of rawRooms) {
+      roomMap.set(String(r.id), r);
     }
 
-    const byRoom = new Map<
-      string,
-      Array<{ id: string; name: string; connection_note: string }>
-    >();
-    for (const c of connections ?? []) {
-      const fromId = String(c.room_id);
-      const target = roomMap.get(String(c.connected_room_id));
-      if (!target) continue;
-      const arr = byRoom.get(fromId) ?? [];
-      arr.push({
-        id: String(target.id),
-        name: String(target.name),
-        connection_note: String(
-          c.connection_note ?? "Connecting interior door"
-        ),
+    const imagesByRoom = new Map<string, Array<Record<string, unknown>>>();
+    if (!imagesRes.error) {
+      for (const img of (imagesRes.data ?? []) as Array<Record<string, unknown>>) {
+        const rid = String(img.room_id);
+        const arr = imagesByRoom.get(rid) ?? [];
+        arr.push(img);
+        imagesByRoom.set(rid, arr);
+      }
+    }
+
+    const connectionsByRoom = new Map<string, ConnectedRoomSummary[]>();
+    if (!connectionsRes.error) {
+      for (const c of connectionsRes.data ?? []) {
+        const fromId = String(c.room_id);
+        const target = roomMap.get(String(c.connected_room_id));
+        if (!target) continue;
+        const arr = connectionsByRoom.get(fromId) ?? [];
+        arr.push({
+          id: String(target.id),
+          name: String(target.name),
+          slug: target.slug ? String(target.slug) : undefined,
+          connection_note: String(
+            c.connection_note ?? "Connecting interior door"
+          ),
+        });
+        connectionsByRoom.set(fromId, arr);
+      }
+    }
+
+    const hydrated = rawRooms
+      .map((r) =>
+        normalizeRoomRecord(
+          r,
+          imagesByRoom.get(String(r.id)) ?? [],
+          connectionsByRoom.get(String(r.id)) ?? []
+        )
+      )
+      .sort((a, b) => {
+        if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+        return b.created_at.localeCompare(a.created_at);
       });
-      byRoom.set(fromId, arr);
-    }
 
-    const hydratedRooms = roomsList.map((r) => ({
-      ...r,
-      connected_rooms: byRoom.get(String(r.id)) ?? [],
-    }));
-
-    return NextResponse.json({ rooms: hydratedRooms });
+    return NextResponse.json({ rooms: hydrated });
   } catch (err) {
     return NextResponse.json(
       {
-        error:
-          err instanceof Error ? err.message : "Failed to load suites.",
+        error: err instanceof Error ? err.message : "Failed to load suites.",
       },
       { status: 500 }
     );

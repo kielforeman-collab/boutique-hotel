@@ -3,8 +3,9 @@
  * Read helpers call /api/rooms so they work identically in both Supabase and Local Dev Mode.
  */
 
-export const getAllRooms = async () => {
-  const res = await fetch("/api/rooms", { cache: "no-store" });
+export const getAllRooms = async (options?: { includeDrafts?: boolean }) => {
+  const qs = options?.includeDrafts ? "?includeDrafts=true" : "";
+  const res = await fetch(`/api/rooms${qs}`, { cache: "no-store" });
   if (!res.ok) throw new Error("Failed to fetch rooms");
   const json = await res.json();
   return json.rooms ?? [];
