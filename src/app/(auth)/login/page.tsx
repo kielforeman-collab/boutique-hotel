@@ -2,7 +2,8 @@
 
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { createClient } from "@/utils/supabase/client";
 import { Button } from "@/components/ui/button";
 import { 
@@ -24,17 +25,24 @@ const GoogleIcon = () => (
   </svg>
 );
 
-export default function LoginPage() {
+function LoginContent() {
   const [isLoading, setIsLoading] = useState(false);
+  const searchParams = useSearchParams();
+  const nextParam = searchParams.get("next");
 
   const handleGoogleLogin = async () => {
     setIsLoading(true);
     const supabase = createClient();
     try {
+      const callbackUrl = new URL(`${window.location.origin}/auth/callback`);
+      if (nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")) {
+        callbackUrl.searchParams.set("next", nextParam);
+      }
+
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo: callbackUrl.toString(),
         },
       });
       if (error) throw error;
@@ -147,5 +155,19 @@ export default function LoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen w-full flex items-center justify-center bg-[#020617]">
+          <Loader2 className="h-8 w-8 animate-spin text-amber-500" />
+        </div>
+      }
+    >
+      <LoginContent />
+    </Suspense>
   );
 }

@@ -142,8 +142,8 @@ export default function RoomDetailsPage() {
                     <div>
                       <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Price Per Night</p>
                       <div className="flex items-baseline gap-1">
-                        <span className="text-6xl font-black text-slate-950">${room.price_per_night}</span>
-                        <span className="text-slate-400 font-bold uppercase text-xs">/USD</span>
+                        <span className="text-6xl font-black text-slate-950">CA${room.price_per_night}</span>
+                        <span className="text-slate-400 font-bold uppercase text-xs">/CAD</span>
                       </div>
                     </div>
                   </div>

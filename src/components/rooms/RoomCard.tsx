@@ -32,7 +32,7 @@ export default function RoomCard({ room }: { room: Room }) {
         {/* Price Badge + Arrow */}
         <div className="absolute bottom-5 left-5 right-5 flex justify-between items-center">
           <div className="bg-white/95 backdrop-blur-md px-5 py-3 rounded-2xl shadow-md border border-amber-100/50">
-            <span className="text-2xl font-extrabold text-amber-700">${room.price_per_night}</span>
+            <span className="text-2xl font-extrabold text-amber-700">CA${room.price_per_night}</span>
             <span className="text-xs font-semibold text-zinc-500 uppercase ml-1.5 tracking-wide">/night</span>
           </div>
 

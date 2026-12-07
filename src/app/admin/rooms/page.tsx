@@ -136,7 +136,7 @@ export default function AdminRoomsPage() {
 
                     <td className="px-6 py-6 text-right">
                       <div className="flex flex-col items-end">
-                        <span className="text-base md:text-xl font-black text-gray-900">${room.price_per_night}</span>
+                        <span className="text-base md:text-xl font-black text-gray-900">CA${room.price_per_night}</span>
                         <span className="hidden md:inline text-[9px] font-bold text-gray-400 uppercase">Per Night</span>
                       </div>
                     </td>

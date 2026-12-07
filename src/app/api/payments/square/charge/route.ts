@@ -1,0 +1,321 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
+import crypto from "node:crypto";
+import { z } from "zod";
+import type { Square } from "square";
+import { createClient } from "@/utils/supabase/server";
+import { createAdminClient } from "@/utils/supabase/admin";
+import {
+  bigIntToNumber,
+  buildSquareOrderInput,
+  formatSquareError,
+  getActiveSquareContext,
+} from "@/lib/square";
+import {
+  calculateInclusiveStayPricing,
+  parseAndValidateStayDates,
+} from "@/lib/services/pricing";
+import {
+  expireStaleBookingHolds,
+  recomputeBookingRollup,
+} from "@/lib/services/bookingLedger";
+
+export const runtime = "nodejs";
+
+const ChargeRequestSchema = z.object({
+  roomId: z.string().min(1),
+  checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  paymentPlan: z.enum(["deposit", "full"]).default("deposit"),
+  sourceId: z.string().min(1),
+  verificationToken: z.string().optional(),
+  idempotencyKey: z.string().uuid(),
+});
+
+export async function POST(request: NextRequest) {
+  let createdBookingId: string | null = null;
+  let createdPaymentRowId: string | null = null;
+
+  try {
+    const body = await request.json();
+    const parsed = ChargeRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "Invalid payment request." },
+        { status: 400 }
+      );
+    }
+
+    const {
+      roomId,
+      checkIn,
+      checkOut,
+      paymentPlan,
+      sourceId,
+      verificationToken,
+      idempotencyKey,
+    } = parsed.data;
+
+    // 1. Authenticate guest server-side
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json(
+        { error: "Please sign in to complete your reservation." },
+        { status: 401 }
+      );
+    }
+
+    // 2. Validate dates & load active Square runtime config from GUI settings + Vault
+    const dateCheck = parseAndValidateStayDates(checkIn, checkOut);
+    if (!dateCheck.ok) {
+      return NextResponse.json({ error: dateCheck.error }, { status: 400 });
+    }
+
+    const { client: squareClient, config } = await getActiveSquareContext();
+    if (!config.settings.enable_web_payments_sdk) {
+      return NextResponse.json(
+        { error: "Embedded card payments are currently disabled." },
+        { status: 400 }
+      );
+    }
+
+    const admin = createAdminClient();
+
+    // Check idempotent retry first
+    const { data: existingPayment } = await admin
+      .from("booking_payments")
+      .select("id, booking_id, status, receipt_url")
+      .eq("idempotency_key", idempotencyKey)
+      .maybeSingle();
+
+    if (existingPayment && existingPayment.status === "completed") {
+      return NextResponse.json({
+        success: true,
+        bookingId: existingPayment.booking_id,
+        receiptUrl: existingPayment.receipt_url,
+      });
+    }
+
+    // 3. Expire stale holds & fetch room rate from DB
+    await expireStaleBookingHolds();
+
+    const { data: room, error: roomError } = await admin
+      .from("rooms")
+      .select("*")
+      .eq("id", roomId)
+      .single();
+
+    if (roomError || !room) {
+      return NextResponse.json({ error: "Suite not found." }, { status: 404 });
+    }
+
+    const pricing = calculateInclusiveStayPricing({
+      nightlyRateDollars: Number(room.price_per_night),
+      nights: dateCheck.nights,
+      paymentPlan,
+      settings: config.settings,
+    });
+
+    const holdExpiresAt = new Date(
+      Date.now() + config.settings.hold_ttl_minutes * 60 * 1000
+    ).toISOString();
+
+    // 4. Insert booking hold (Postgres btree_gist constraint prevents double-booking)
+    const { data: booking, error: bookingError } = await admin
+      .from("bookings")
+      .insert({
+        room_id: room.id,
+        user_id: user.id,
+        check_in: checkIn,
+        check_out: checkOut,
+        total_price: Number((pricing.totalCents / 100).toFixed(2)),
+        status: "pending_payment",
+        currency: pricing.currency,
+        nights: pricing.nights,
+        nightly_rate_cents: pricing.nightlyRateCents,
+        subtotal_cents: pricing.subtotalCents,
+        tax_cents: pricing.taxCents,
+        fee_cents: pricing.feeCents,
+        amount_total_cents: pricing.totalCents,
+        deposit_required_cents: pricing.depositCents,
+        amount_paid_cents: 0,
+        amount_refunded_cents: 0,
+        pricing_breakdown: pricing.stayLineItems,
+        payment_plan: pricing.paymentPlan,
+        payment_status: "pending",
+        expires_at: holdExpiresAt,
+      })
+      .select("*")
+      .single();
+
+    if (bookingError || !booking) {
+      if (bookingError?.code === "23P01") {
+        return NextResponse.json(
+          {
+            error:
+              "This suite was just booked for overlapping dates. Please choose different dates.",
+          },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json(
+        { error: bookingError?.message || "Could not create reservation hold." },
+        { status: 500 }
+      );
+    }
+
+    createdBookingId = booking.id;
+
+    // 5. Insert pending booking_payments ledger row
+    const paymentKind = pricing.paymentPlan === "full" ? "full" : "deposit";
+    const { data: paymentRow, error: paymentRowError } = await admin
+      .from("booking_payments")
+      .insert({
+        booking_id: booking.id,
+        kind: paymentKind,
+        method: "square_web",
+        status: "pending",
+        currency: pricing.currency,
+        amount_cents: pricing.chargeNowCents,
+        idempotency_key: idempotencyKey,
+      })
+      .select("*")
+      .single();
+
+    if (paymentRowError || !paymentRow) {
+      throw new Error(paymentRowError?.message || "Could not initialize payment ledger.");
+    }
+
+    createdPaymentRowId = paymentRow.id;
+
+    // 6. Create itemized Square Order (CAD + separate tax & fee line items)
+    const orderInput = buildSquareOrderInput({
+      locationId: config.locationId,
+      referenceId: booking.id,
+      currency: pricing.currency,
+      roomName: room.name,
+      checkIn,
+      checkOut,
+      lineItems: pricing.chargeNowLineItems,
+      note:
+        paymentKind === "deposit"
+          ? `1-Night Deposit (${checkIn} to ${checkOut})`
+          : `Full Stay Payment (${checkIn} to ${checkOut})`,
+    });
+
+    const orderRes = await squareClient.orders.create({
+      idempotencyKey: crypto.randomUUID(),
+      order: orderInput,
+    });
+
+    const squareOrderId = orderRes.order?.id;
+    if (!squareOrderId) {
+      throw new Error("Square did not return an order ID.");
+    }
+
+    await admin
+      .from("booking_payments")
+      .update({ square_order_id: squareOrderId })
+      .eq("id", paymentRow.id);
+
+    // 7. Capture payment via Square Payments API v46+
+    const paymentRes = await squareClient.payments.create({
+      sourceId,
+      idempotencyKey,
+      orderId: squareOrderId,
+      locationId: config.locationId,
+      referenceId: booking.id,
+      amountMoney: {
+        amount: BigInt(pricing.chargeNowCents),
+        currency: pricing.currency.toUpperCase() as Square.Currency,
+      },
+      buyerEmailAddress: user.email ?? undefined,
+      verificationToken: verificationToken || undefined,
+      note: `${room.name} (${checkIn} to ${checkOut}) — ${
+        paymentKind === "deposit" ? "1-Night Deposit" : "Full Stay"
+      }`,
+      autocomplete: true,
+    });
+
+    const sqPayment = paymentRes.payment;
+    if (!sqPayment?.id || sqPayment.status !== "COMPLETED") {
+      throw new Error(
+        `Payment was not completed (status: ${sqPayment?.status ?? "UNKNOWN"}).`
+      );
+    }
+
+    const paidCents =
+      bigIntToNumber(sqPayment.amountMoney?.amount) || pricing.chargeNowCents;
+
+    // 8. Finalize ledger row & booking rollup
+    await admin
+      .from("booking_payments")
+      .update({
+        status: "completed",
+        amount_cents: paidCents,
+        square_payment_id: sqPayment.id,
+        square_order_id: sqPayment.orderId ?? squareOrderId,
+        receipt_url: sqPayment.receiptUrl ?? null,
+        card_brand: sqPayment.cardDetails?.card?.cardBrand ?? null,
+        card_last_4: sqPayment.cardDetails?.card?.last4 ?? null,
+        paid_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", paymentRow.id);
+
+    const updatedBooking = await recomputeBookingRollup(booking.id);
+
+    revalidatePath("/profile");
+    revalidatePath("/admin/dashboard");
+    revalidatePath("/admin/bookings");
+
+    return NextResponse.json({
+      success: true,
+      bookingId: booking.id,
+      status: updatedBooking?.status ?? "confirmed",
+      paymentStatus: updatedBooking?.payment_status ?? (paymentKind === "full" ? "paid" : "deposit_paid"),
+      amountPaidCents: paidCents,
+      remainingBalanceCents: Math.max(0, pricing.totalCents - paidCents),
+      currency: pricing.currency,
+      receiptUrl: sqPayment.receiptUrl ?? null,
+      cardBrand: sqPayment.cardDetails?.card?.cardBrand ?? null,
+      cardLast4: sqPayment.cardDetails?.card?.last4 ?? null,
+    });
+  } catch (err) {
+    // Release the room hold immediately on payment decline/failure
+    if (createdPaymentRowId || createdBookingId) {
+      const admin = createAdminClient();
+      if (createdPaymentRowId) {
+        await admin
+          .from("booking_payments")
+          .update({
+            status: "failed",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", createdPaymentRowId);
+      }
+      if (createdBookingId) {
+        await admin
+          .from("bookings")
+          .update({
+            status: "failed",
+            payment_status: "failed",
+            expires_at: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", createdBookingId);
+      }
+    }
+
+    const formatted = formatSquareError(err);
+    console.error("Square charge error:", formatted, err);
+    return NextResponse.json(
+      { error: formatted.message, code: formatted.code },
+      { status: formatted.statusCode }
+    );
+  }
+}
