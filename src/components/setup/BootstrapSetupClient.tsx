@@ -75,6 +75,80 @@ export default function BootstrapSetupClient({
           </p>
         </div>
 
+        {/* Step-by-Step Supabase Guide */}
+        <div className="rounded-3xl bg-slate-50 border border-slate-200 p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-black uppercase tracking-widest text-slate-700">
+              Quick Supabase Setup (4 Simple Steps)
+            </h2>
+            <a
+              href="https://supabase.com/dashboard/projects"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-xs font-bold text-amber-700 hover:underline inline-flex items-center gap-1"
+            >
+              Open Supabase Dashboard <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+          <ol className="space-y-2.5 text-xs text-slate-600 list-decimal pl-5 leading-relaxed">
+            <li>
+              <strong>Create a free project</strong> at{" "}
+              <a
+                href="https://supabase.com/dashboard/projects"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-slate-900"
+              >
+                supabase.com
+              </a>{" "}
+              (pick Canada Central <code>ca-central-1</code> if hosting in
+              Canada).
+            </li>
+            <li>
+              <strong>Copy your 3 API keys</strong> from{" "}
+              <span className="font-semibold text-slate-900">
+                Project Settings → API Keys / Data API
+              </span>
+              :
+              <ul className="list-disc pl-5 mt-1 space-y-0.5 text-[11px] text-slate-500">
+                <li>
+                  <code>Project URL</code> → <strong>NEXT_PUBLIC_SUPABASE_URL</strong>
+                </li>
+                <li>
+                  <code>anon / publishable key</code> →{" "}
+                  <strong>NEXT_PUBLIC_SUPABASE_ANON_KEY</strong>
+                </li>
+                <li>
+                  <code>service_role / secret key</code> →{" "}
+                  <strong>SUPABASE_SERVICE_ROLE_KEY</strong>
+                </li>
+              </ul>
+            </li>
+            <li>
+              <strong>Enable Google Sign-In:</strong> Go to{" "}
+              <span className="font-semibold text-slate-900">
+                Authentication → Sign In / Providers → Google
+              </span>{" "}
+              and toggle it on (paste your Google Client ID &amp; Secret). Then
+              under{" "}
+              <span className="font-semibold text-slate-900">
+                Authentication → URL Configuration → Redirect URLs
+              </span>
+              , add{" "}
+              <code className="bg-white px-1.5 py-0.5 rounded border border-slate-200 font-bold text-slate-800">
+                http://localhost:3000/auth/callback
+              </code>{" "}
+              (plus your production domain later).
+            </li>
+            <li>
+              <strong>Paste the 3 keys below</strong>, restart{" "}
+              <code>npm run dev</code> once, sign in (the first user to sign in
+              is made <strong>Admin</strong> automatically once the DB migration
+              runs), and finish Square setup in <strong>/admin/setup</strong>.
+            </li>
+          </ol>
+        </div>
+
         {/* Status pills */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[

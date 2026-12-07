@@ -1,8 +1,85 @@
--- LuxeStay: Zero-Env GUI Settings, Supabase Vault Secrets & Square Payments Migration
--- Run this in Supabase SQL Editor (or via `supabase db push`).
+-- LuxeStay: Complete All-in-One Supabase Schema, Vault Secrets & Square Payments Migration
+-- Safe to run on BOTH a brand-new empty Supabase project AND an existing LuxeStay database.
+-- Run this in Supabase SQL Editor (or via the 1-Click Installer at /admin/setup).
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE EXTENSION IF NOT EXISTS supabase_vault CASCADE;
+
+-- ============================================================================
+-- 0. Base Tables (profiles, rooms, bookings) + First-User Auto-Admin Trigger
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  full_name TEXT,
+  avatar_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users read own profile" ON public.profiles;
+CREATE POLICY "Users read own profile"
+  ON public.profiles
+  FOR SELECT
+  USING (auth.uid() = id);
+
+-- Automatically create a profiles row on signup; the very first user becomes 'admin'
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  has_admin BOOLEAN;
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM public.profiles WHERE role = 'admin') INTO has_admin;
+  INSERT INTO public.profiles (id, role, full_name, avatar_url)
+  VALUES (
+    NEW.id,
+    CASE WHEN has_admin THEN 'user' ELSE 'admin' END,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', NEW.raw_user_meta_data->>'name'),
+    COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture')
+  )
+  ON CONFLICT (id) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.handle_new_user();
+
+CREATE TABLE IF NOT EXISTS public.rooms (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  description TEXT,
+  price_per_night NUMERIC(10, 2) NOT NULL CHECK (price_per_night > 0),
+  category TEXT NOT NULL DEFAULT 'Luxury',
+  capacity INTEGER NOT NULL DEFAULT 2,
+  image_url TEXT NOT NULL DEFAULT '',
+  is_featured BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.bookings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  room_id UUID NOT NULL REFERENCES public.rooms(id) ON DELETE RESTRICT,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  check_in DATE NOT NULL,
+  check_out DATE NOT NULL,
+  total_price NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending_payment',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Public storage bucket for room photos (uploads are handled server-side by Admin Server Actions)
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('room-images', 'room-images', true)
+ON CONFLICT (id) DO NOTHING;
 
 -- ============================================================================
 -- 1. Hotel Settings (Singleton row id = 1, 100% configurable from /admin/settings)
