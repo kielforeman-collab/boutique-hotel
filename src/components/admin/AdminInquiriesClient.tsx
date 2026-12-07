@@ -14,6 +14,8 @@ import {
   Eye,
   EyeOff,
   MessageSquareQuote,
+  Bell,
+  Send,
 } from "lucide-react";
 import {
   deleteInquiry,
@@ -24,7 +26,16 @@ import {
   replyToSuiteReview,
   toggleSuiteReviewPublished,
 } from "@/lib/services/adminReviewAction";
+import {
+  deleteWaitlistEntry,
+  notifyWaitlistEntryNow,
+  updateWaitlistEntryStatus,
+} from "@/lib/services/adminWaitlistAction";
 import type { SuiteReviewRecord } from "@/lib/types/reviews";
+import type {
+  WaitlistEntryRecord,
+  WaitlistStatus,
+} from "@/lib/types/operations";
 
 export interface GuestInquiryRow {
   id: string;
@@ -43,14 +54,20 @@ export interface GuestInquiryRow {
 export default function AdminInquiriesClient({
   initialInquiries,
   initialReviews,
+  initialWaitlist = [],
 }: {
   initialInquiries: GuestInquiryRow[];
   initialReviews: SuiteReviewRecord[];
+  initialWaitlist?: WaitlistEntryRecord[];
 }) {
-  const [section, setSection] = useState<"inquiries" | "reviews">("inquiries");
+  const [section, setSection] = useState<"inquiries" | "reviews" | "waitlist">(
+    "inquiries"
+  );
   const [inquiries, setInquiries] =
     useState<GuestInquiryRow[]>(initialInquiries);
   const [reviews, setReviews] = useState<SuiteReviewRecord[]>(initialReviews);
+  const [waitlist, setWaitlist] =
+    useState<WaitlistEntryRecord[]>(initialWaitlist);
   const [filter, setFilter] = useState<"all" | "new" | "replied" | "archived">(
     "all"
   );
@@ -63,6 +80,9 @@ export default function AdminInquiriesClient({
     (inq) => filter === "all" || inq.status === filter
   );
   const newCount = inquiries.filter((i) => i.status === "new").length;
+  const activeWaitlistCount = waitlist.filter(
+    (w) => w.status === "active"
+  ).length;
 
   const handleStatus = (
     id: string,
@@ -131,7 +151,56 @@ export default function AdminInquiriesClient({
         return;
       }
       setReviews((prev) => prev.filter((r) => r.id !== id));
-      toast.success("Review deleted.");
+      toast.success("Review removed.");
+    });
+  };
+
+  const handleNotifyWaitlist = (entry: WaitlistEntryRecord) => {
+    startTransition(async () => {
+      const res = await notifyWaitlistEntryNow(entry.id);
+      if (!res.success) {
+        toast.error(res.error || "Could not send waitlist alert.");
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      setWaitlist((prev) =>
+        prev.map((w) =>
+          w.id === entry.id
+            ? { ...w, status: "notified", notified_at: nowIso }
+            : w
+        )
+      );
+      toast.success(
+        res.status === "sent"
+          ? `Availability alert emailed to ${entry.guest_email}.`
+          : `Availability alert logged to Outbox for ${entry.guest_email}.`
+      );
+    });
+  };
+
+  const handleWaitlistStatus = (id: string, status: WaitlistStatus) => {
+    startTransition(async () => {
+      const res = await updateWaitlistEntryStatus(id, status);
+      if (!res.success) {
+        toast.error(res.error || "Could not update waitlist entry.");
+        return;
+      }
+      setWaitlist((prev) =>
+        prev.map((w) => (w.id === id ? { ...w, status } : w))
+      );
+      toast.success(`Waitlist entry marked ${status}.`);
+    });
+  };
+
+  const handleDeleteWaitlist = (id: string) => {
+    startTransition(async () => {
+      const res = await deleteWaitlistEntry(id);
+      if (!res.success) {
+        toast.error(res.error || "Could not delete waitlist entry.");
+        return;
+      }
+      setWaitlist((prev) => prev.filter((w) => w.id !== id));
+      toast.success("Waitlist entry removed.");
     });
   };
 
@@ -140,18 +209,18 @@ export default function AdminInquiriesClient({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-outline-variant pb-6">
         <div>
           <p className="font-label text-label-sm uppercase text-secondary mb-1">
-            Guest Relations &amp; Reputation
+            Guest Relations &amp; Demand Signals
           </p>
           <h1 className="font-headline text-display-md-mobile md:text-headline-lg text-on-surface">
-            Inquiries &amp; Verified Reviews
+            Inquiries, Reviews &amp; Waitlist
           </h1>
           <p className="font-body text-body-md text-on-surface-variant mt-1">
-            Respond to direct concierge &amp; group block inquiries and moderate
-            verified guest suite reviews.
+            Respond to concierge inquiries, moderate verified guest reviews, and
+            track sold-out date waitlist demand.
           </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setSection("inquiries")}
@@ -175,6 +244,18 @@ export default function AdminInquiriesClient({
           >
             <Star className="h-4 w-4" />
             Verified Reviews ({reviews.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSection("waitlist")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full font-body text-label-lg transition-colors ${
+              section === "waitlist"
+                ? "bg-primary text-on-primary"
+                : "bg-surface-container-lowest border border-outline-variant text-on-surface-variant hover:text-primary"
+            }`}
+          >
+            <Bell className="h-4 w-4" />
+            Waitlist ({activeWaitlistCount} Active)
           </button>
         </div>
       </div>
@@ -425,6 +506,91 @@ export default function AdminInquiriesClient({
                   >
                     <MessageSquareQuote className="h-3.5 w-3.5" />
                     Save Reply
+                  </button>
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      )}
+
+      {section === "waitlist" && (
+        <div className="space-y-4">
+          {waitlist.length === 0 ? (
+            <div className="rounded-md bg-surface-container-lowest border border-outline-variant p-12 text-center font-body text-body-md text-on-surface-variant">
+              No waitlist requests yet. When guests encounter sold-out dates on
+              a suite or checkout page, they can join the priority waitlist and
+              are auto-notified in FIFO order if those dates open up.
+            </div>
+          ) : (
+            waitlist.map((entry) => (
+              <article
+                key={entry.id}
+                className="rounded-md bg-surface-container-lowest border border-outline-variant p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`font-label text-[10px] uppercase px-2.5 py-0.5 rounded-full ${
+                        entry.status === "active"
+                          ? "bg-secondary text-on-secondary"
+                          : entry.status === "notified"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-surface-container text-on-surface-variant"
+                      }`}
+                    >
+                      {entry.status}
+                    </span>
+                    <span className="font-headline text-title-md text-on-surface">
+                      {entry.room_name || "Boutique Suite"}
+                    </span>
+                    <span className="font-label text-[11px] uppercase text-primary tabular-nums bg-surface-container-low border border-outline-variant px-2.5 py-0.5 rounded-sm">
+                      {entry.check_in} → {entry.check_out}
+                    </span>
+                  </div>
+                  <p className="font-body text-body-sm text-on-surface-variant">
+                    <strong className="text-on-surface">
+                      {entry.guest_name}
+                    </strong>{" "}
+                    · {entry.guest_email} · Joined{" "}
+                    {new Date(entry.created_at).toLocaleDateString("en-CA")}
+                    {entry.notified_at
+                      ? ` · Notified ${new Date(entry.notified_at).toLocaleDateString("en-CA")}`
+                      : ""}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {entry.status === "active" && (
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => handleNotifyWaitlist(entry)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-primary hover:bg-primary-container text-on-primary px-4 py-1.5 font-label text-[10px] uppercase transition-colors disabled:opacity-50"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Notify Now
+                    </button>
+                  )}
+                  {entry.status === "active" && (
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => handleWaitlistStatus(entry.id, "expired")}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant bg-surface-container-low hover:border-primary px-3.5 py-1.5 font-label text-[10px] uppercase text-on-surface transition-colors"
+                    >
+                      <Archive className="h-3.5 w-3.5" />
+                      Expire
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => handleDeleteWaitlist(entry.id)}
+                    className="inline-flex items-center gap-1 rounded-full border border-error/30 bg-error-container/40 hover:bg-error-container px-3 py-1.5 font-label text-[10px] uppercase text-on-error-container transition-colors"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
                   </button>
                 </div>
               </article>

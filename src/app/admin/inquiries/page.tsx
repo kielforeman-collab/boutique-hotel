@@ -5,6 +5,10 @@ import AdminInquiriesClient, {
   type GuestInquiryRow,
 } from "@/components/admin/AdminInquiriesClient";
 import type { SuiteReviewRecord } from "@/lib/types/reviews";
+import type {
+  WaitlistEntryRecord,
+  WaitlistStatus,
+} from "@/lib/types/operations";
 
 export const dynamic = "force-dynamic";
 
@@ -25,13 +29,17 @@ export default async function AdminInquiriesPage() {
   if (profile?.role !== "admin") redirect("/");
 
   const admin = createAdminClient();
-  const [inquiriesRes, reviewsRes, roomsRes] = await Promise.all([
+  const [inquiriesRes, reviewsRes, waitlistRes, roomsRes] = await Promise.all([
     admin
       .from("guest_inquiries")
       .select("*")
       .order("created_at", { ascending: false }),
     admin
       .from("suite_reviews")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    admin
+      .from("availability_waitlist")
       .select("*")
       .order("created_at", { ascending: false }),
     admin.from("rooms").select("id, name"),
@@ -87,10 +95,30 @@ export default async function AdminInquiriesPage() {
         created_at: String(r.created_at ?? ""),
       }));
 
+  const waitlist: WaitlistEntryRecord[] = waitlistRes.error
+    ? []
+    : ((waitlistRes.data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+        id: String(r.id),
+        room_id: String(r.room_id),
+        room_name: roomNameMap.get(String(r.room_id)) || "Boutique Suite",
+        guest_name: String(r.guest_name ?? "Guest"),
+        guest_email: String(r.guest_email ?? ""),
+        check_in: String(r.check_in ?? "").slice(0, 10),
+        check_out: String(r.check_out ?? "").slice(0, 10),
+        status: (r.status === "notified" ||
+        r.status === "expired" ||
+        r.status === "unsubscribed"
+          ? r.status
+          : "active") as WaitlistStatus,
+        notified_at: r.notified_at ? String(r.notified_at) : null,
+        created_at: String(r.created_at ?? ""),
+      }));
+
   return (
     <AdminInquiriesClient
       initialInquiries={inquiries}
       initialReviews={reviews}
+      initialWaitlist={waitlist}
     />
   );
 }

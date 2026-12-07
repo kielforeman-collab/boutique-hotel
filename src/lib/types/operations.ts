@@ -19,6 +19,7 @@ export const EMAIL_TEMPLATES = [
   "pre_arrival",
   "cleaner_turnover",
   "housekeeping_digest",
+  "waitlist_available",
   "test",
 ] as const;
 
@@ -115,4 +116,38 @@ export const UpdateHousekeepingSchema = z.object({
 export const TriggerBookingEmailSchema = z.object({
   bookingId: z.string().min(1),
   template: z.enum(["booking_confirmed", "pre_arrival"]),
+});
+
+export const WAITLIST_STATUSES = [
+  "active",
+  "notified",
+  "expired",
+  "unsubscribed",
+] as const;
+
+export type WaitlistStatus = (typeof WAITLIST_STATUSES)[number];
+
+export interface WaitlistEntryRecord {
+  id: string;
+  room_id: string;
+  room_name?: string;
+  guest_name: string;
+  guest_email: string;
+  check_in: string;
+  check_out: string;
+  status: WaitlistStatus;
+  notified_at: string | null;
+  created_at: string;
+}
+
+export const CreateWaitlistSchema = z.object({
+  roomId: z.string().min(1),
+  guestName: z.string().trim().min(2, "Please enter your name.").max(100),
+  guestEmail: z
+    .string()
+    .trim()
+    .email("Please enter a valid email address.")
+    .max(160),
+  checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid check-in date."),
+  checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid check-out date."),
 });

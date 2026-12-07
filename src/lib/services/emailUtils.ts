@@ -577,3 +577,62 @@ export function buildDailyHousekeepingDigestEmail(
 
   return { subject, html, text: textLines.join("\n") };
 }
+
+export interface WaitlistAvailableEmailContext {
+  hotelName: string;
+  hotelAddress: string;
+  hotelPhone: string;
+  hotelEmail: string;
+  guestName: string;
+  suiteName: string;
+  checkIn: string;
+  checkOut: string;
+  checkoutUrl: string;
+}
+
+export function buildWaitlistAvailableEmail(
+  ctx: WaitlistAvailableEmailContext
+): RenderedEmail {
+  const safeGuest = escapeEmailHtml(ctx.guestName || "Guest");
+  const safeSuite = escapeEmailHtml(ctx.suiteName);
+  const safeCheckIn = escapeEmailHtml(ctx.checkIn);
+  const safeCheckOut = escapeEmailHtml(ctx.checkOut);
+
+  const bodyHtml = `
+    <p style="margin:0 0 16px 0;font-size:15px;line-height:24px;color:#44474D;">
+      Good news, ${safeGuest} — <strong>${safeSuite}</strong> just opened up for your requested dates!
+    </p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #C4C6CD;border-bottom:1px solid #C4C6CD;padding:12px 0;margin-bottom:20px;">
+      <tr><td style="padding:5px 0;color:#44474D;font-size:13px;">Suite</td><td style="padding:5px 0;font-weight:600;color:#0D1E34;font-size:13px;">${safeSuite}</td></tr>
+      <tr><td style="padding:5px 0;color:#44474D;font-size:13px;">Check-In</td><td style="padding:5px 0;font-weight:600;color:#0D1E34;font-size:13px;">${safeCheckIn}</td></tr>
+      <tr><td style="padding:5px 0;color:#44474D;font-size:13px;">Check-Out</td><td style="padding:5px 0;font-weight:600;color:#0D1E34;font-size:13px;">${safeCheckOut}</td></tr>
+    </table>
+    <p style="margin:0 0 18px 0;font-size:13px;line-height:20px;color:#44474D;">
+      You are first on our priority waitlist for these dates. Availability is first-come, first-served — reserve directly below before the dates are claimed.
+    </p>
+    <div style="margin-top:18px;">
+      <a href="${escapeEmailHtml(ctx.checkoutUrl)}" style="display:inline-block;background-color:#A43C22;color:#FFFFFF;text-decoration:none;padding:12px 26px;border-radius:9999px;font-size:14px;font-weight:600;">Reserve ${safeSuite} Now</a>
+    </div>
+  `;
+
+  const subject = `Your Dates Opened Up: ${ctx.suiteName} (${ctx.checkIn} → ${ctx.checkOut})`;
+  const html = wrapEditorialShell({
+    hotelName: ctx.hotelName,
+    hotelAddress: ctx.hotelAddress,
+    hotelPhone: ctx.hotelPhone,
+    hotelEmail: ctx.hotelEmail,
+    preheader: `${ctx.suiteName} is now available for ${ctx.checkIn} to ${ctx.checkOut}.`,
+    eyebrow: "Priority Waitlist Alert",
+    heading: "Your Requested Dates Are Available",
+    bodyHtml,
+  });
+
+  const text = [
+    `${ctx.hotelName} — Priority Waitlist Alert`,
+    `Good news, ${ctx.guestName || "Guest"}!`,
+    `${ctx.suiteName} is now available for ${ctx.checkIn} to ${ctx.checkOut}.`,
+    `Reserve now: ${ctx.checkoutUrl}`,
+  ].join("\n");
+
+  return { subject, html, text };
+}

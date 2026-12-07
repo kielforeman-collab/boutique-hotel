@@ -26,6 +26,7 @@ import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import AvailabilityDatePicker from "@/components/rooms/AvailabilityDatePicker";
+import WaitlistInlineForm from "@/components/rooms/WaitlistInlineForm";
 
 const SquarePaymentForm = dynamic(
   () => import("@/components/checkout/SquarePaymentForm"),
@@ -476,9 +477,19 @@ function CheckoutPageContent() {
               </div>
 
               {data.dateError && (
-                <div className="flex items-center gap-3 rounded-sm bg-error-container border border-error/30 p-3.5 font-body text-body-sm text-on-error-container">
-                  <AlertTriangle className="h-4 w-4 text-error shrink-0" />
-                  <span>{data.dateError}</span>
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3 rounded-sm bg-error-container border border-error/30 p-3.5 font-body text-body-sm text-on-error-container">
+                    <AlertTriangle className="h-4 w-4 text-error shrink-0" />
+                    <span>{data.dateError}</span>
+                  </div>
+                  <WaitlistInlineForm
+                    roomId={room.id}
+                    roomName={room.name}
+                    checkIn={checkIn}
+                    checkOut={checkOut}
+                    defaultName={guestName}
+                    defaultEmail={guestEmail}
+                  />
                 </div>
               )}
             </section>

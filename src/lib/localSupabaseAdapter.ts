@@ -32,6 +32,7 @@ interface LocalDbSchema {
   email_logs: Array<Record<string, unknown>>;
   guest_inquiries: Array<Record<string, unknown>>;
   suite_reviews: Array<Record<string, unknown>>;
+  availability_waitlist: Array<Record<string, unknown>>;
 }
 
 type TableName = keyof LocalDbSchema;
@@ -480,6 +481,7 @@ function createInitialDb(): LocalDbSchema {
     ],
     email_logs: [],
     guest_inquiries: [],
+    availability_waitlist: [],
     suite_reviews: [
       {
         id: "77777777-7777-4777-8777-777777777701",
@@ -591,6 +593,7 @@ function readDb(): LocalDbSchema {
       email_logs: parsed.email_logs ?? [],
       guest_inquiries: parsed.guest_inquiries ?? [],
       suite_reviews: parsed.suite_reviews ?? defaults.suite_reviews,
+      availability_waitlist: parsed.availability_waitlist ?? [],
     };
   } catch {
     return createInitialDb();

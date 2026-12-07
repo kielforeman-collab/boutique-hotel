@@ -35,6 +35,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { getRoomById } from "@/lib/services/roomService";
+import WaitlistInlineForm from "@/components/rooms/WaitlistInlineForm";
 import {
   formatBathrooms,
   formatBedSummary,
@@ -591,10 +592,18 @@ export default function RoomDetailsPage() {
                             </span>
                           </div>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 font-body text-body-sm">
-                            <AlertTriangle className="h-3.5 w-3.5 text-error shrink-0" />
-                            {dateError || "Selected dates are unavailable."}
-                          </span>
+                          <div className="space-y-2.5">
+                            <span className="inline-flex items-center gap-1.5 font-body text-body-sm">
+                              <AlertTriangle className="h-3.5 w-3.5 text-error shrink-0" />
+                              {dateError || "Selected dates are unavailable."}
+                            </span>
+                            <WaitlistInlineForm
+                              roomId={room.id}
+                              roomName={room.name}
+                              checkIn={checkIn}
+                              checkOut={checkOut}
+                            />
+                          </div>
                         )}
                       </div>
                     )}

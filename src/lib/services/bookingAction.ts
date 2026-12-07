@@ -167,10 +167,26 @@ export async function cancelBooking(bookingId: string, guestToken?: string) {
       retainedDepositCents: eligibility.retainedDepositCents,
     });
 
+    if (lockedBooking.room_id && lockedBooking.check_in && lockedBooking.check_out) {
+      try {
+        const { notifyNextWaitlistGuestForFreedDates } = await import(
+          "@/lib/services/waitlistService"
+        );
+        await notifyNextWaitlistGuestForFreedDates({
+          roomId: String(lockedBooking.room_id),
+          freedCheckIn: String(lockedBooking.check_in).slice(0, 10),
+          freedCheckOut: String(lockedBooking.check_out).slice(0, 10),
+        });
+      } catch (wlErr) {
+        console.warn("Waitlist cancellation trigger skipped:", wlErr);
+      }
+    }
+
     revalidatePath("/profile");
     revalidatePath("/admin/dashboard");
     revalidatePath("/admin/bookings");
     revalidatePath("/admin/housekeeping");
+    revalidatePath("/admin/inquiries");
 
     return {
       success: true,

@@ -276,6 +276,27 @@ export async function transitionBookingStatus(input: unknown) {
       revalidatePath("/admin/housekeeping");
     }
 
+    if (
+      (nextStatus === "no_show" || nextStatus === "cancelled") &&
+      booking.room_id &&
+      booking.check_in &&
+      booking.check_out
+    ) {
+      try {
+        const { notifyNextWaitlistGuestForFreedDates } = await import(
+          "@/lib/services/waitlistService"
+        );
+        await notifyNextWaitlistGuestForFreedDates({
+          roomId: String(booking.room_id),
+          freedCheckIn: String(booking.check_in).slice(0, 10),
+          freedCheckOut: String(booking.check_out).slice(0, 10),
+        });
+      } catch (wlErr) {
+        console.warn("Waitlist transition trigger skipped:", wlErr);
+      }
+      revalidatePath("/admin/inquiries");
+    }
+
     revalidateCalendarViews(String(booking.room_id));
     return { success: true, booking: updated };
   } catch (err) {
