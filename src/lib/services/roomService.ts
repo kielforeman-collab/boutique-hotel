@@ -1,45 +1,8 @@
 import { supabase } from "@/lib/supabase";
 
 /**
- * دالة إضافة غرفة جديدة (موجودة عندك بالفعل)
+ * Room mutations (create/delete) live in src/lib/services/adminRoomAction.ts (admin-verified Server Actions).
  */
-export const addRoom = async (roomData: any, imageFile: File) => {
-  try {
-    // 1. رفع الصورة أولاً للـ Storage Bucket
-    const fileExt = imageFile.name.split('.').pop();
-    const fileName = `${Math.random()}.${fileExt}`;
-    const filePath = `room-photos/${fileName}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from('room-images')
-      .upload(filePath, imageFile);
-
-    if (uploadError) throw uploadError;
-
-    // 2. الحصول على رابط الصورة العام (Public URL)
-    const { data: { publicUrl } } = supabase.storage
-      .from('room-images')
-      .getPublicUrl(filePath);
-
-    // 3. حفظ بيانات الغرفة في جدول الـ SQL
-    const { data, error } = await supabase
-      .from('rooms')
-      .insert([
-        { 
-          ...roomData, 
-          image_url: publicUrl,
-          is_featured: roomData.is_featured || false 
-        }
-      ]);
-
-    if (error) throw error;
-    return data;
-
-  } catch (error) {
-    console.error("Error adding room:", error);
-    throw error;
-  }
-};
 
 /**
  * دالة لجلب كل الغرف من قاعدة البيانات

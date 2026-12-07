@@ -8,6 +8,7 @@ import {
   formatSquareError,
   getActiveSquareContext,
 } from "@/lib/square";
+import { checkRateLimit, getTrustedOrigin } from "@/lib/security";
 import { splitInclusiveTotalCents } from "@/lib/services/pricing";
 
 export const runtime = "nodejs";
@@ -15,15 +16,6 @@ export const runtime = "nodejs";
 const BalanceLinkSchema = z.object({
   bookingId: z.string().min(1),
 });
-
-function getRequestOrigin(request: NextRequest): string {
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
-  if (forwardedHost) {
-    return `${forwardedProto}://${forwardedHost}`;
-  }
-  return new URL(request.url).origin;
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -47,6 +39,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Authentication required." },
         { status: 401 }
+      );
+    }
+
+    const rl = checkRateLimit({
+      key: `sq-balance-link:${user.id}`,
+      maxRequests: 10,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Too many requests. Please retry in ${rl.retryAfterSeconds}s.` },
+        { status: 429 }
       );
     }
 
@@ -165,7 +169,7 @@ export async function POST(request: NextRequest) {
       note: `Remaining Balance — REF ${booking.id.slice(0, 8).toUpperCase()}`,
     });
 
-    const origin = getRequestOrigin(request);
+    const origin = getTrustedOrigin(request, config.webhookUrl);
     const redirectUrl = `${origin}/checkout/confirmation?bookingId=${booking.id}&kind=balance`;
 
     const linkRes = await squareClient.checkout.paymentLinks.create({

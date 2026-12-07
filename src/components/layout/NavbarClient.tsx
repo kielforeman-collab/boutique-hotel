@@ -26,9 +26,13 @@ import {
 } from "lucide-react";
 import { signOutAction } from "@/app/(auth)/login/actions";
 
-// استقبلنا بيانات اليوزر كـ Props من السيرفر
+interface NavbarUser {
+  email: string | null;
+  avatarUrl: string | null;
+}
+
 interface NavbarClientProps {
-  user: any;
+  user: NavbarUser | null;
   isAdmin: boolean;
 }
 
@@ -120,7 +124,7 @@ export default function NavbarClient({ user, isAdmin }: NavbarClientProps) {
                     <button className="flex items-center gap-3 outline-none group pl-2">
                       <div className="relative">
                         <Avatar className="h-11 w-11 border-[3px] border-white ring-2 ring-slate-100 group-hover:ring-amber-300 transition-all shadow-md">
-                          <AvatarImage src={user.user_metadata?.avatar_url} />
+                          <AvatarImage src={user.avatarUrl ?? undefined} />
                           <AvatarFallback className="bg-amber-100 text-amber-700 font-black text-lg">
                             {user.email?.charAt(0).toUpperCase()}
                           </AvatarFallback>
@@ -278,9 +282,7 @@ export default function NavbarClient({ user, isAdmin }: NavbarClientProps) {
                   }`}
                 >
                   <img
-                    src={
-                      user.user_metadata?.avatar_url || "/default-avatar.png"
-                    }
+                    src={user.avatarUrl || "/default-avatar.png"}
                     alt="Profile"
                     className="w-full h-full object-cover"
                   />

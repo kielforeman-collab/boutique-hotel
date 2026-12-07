@@ -1,7 +1,6 @@
 /** @format */
 "use server";
 
-import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import type { Square } from "square";
 import { createClient } from "@/utils/supabase/server";
@@ -11,6 +10,7 @@ import {
   formatSquareError,
   getActiveSquareContext,
 } from "@/lib/square";
+import { deterministicUuid } from "@/lib/security";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { calculateRefundEligibility } from "@/lib/services/pricing";
 import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
@@ -21,17 +21,35 @@ async function issueSquareRefundsForAmount(params: {
   reason: string;
   initiatedBy: string;
   isAdminOverride: boolean;
+  idempotencyScope: string;
 }) {
   const admin = createAdminClient();
   const { client: squareClient } = await getActiveSquareContext();
 
-  const { data: payments } = await admin
-    .from("booking_payments")
-    .select("*")
-    .eq("booking_id", params.bookingId)
-    .in("status", ["completed", "partially_refunded"])
-    .not("square_payment_id", "is", null)
-    .order("created_at", { ascending: false });
+  const [{ data: payments }, { data: existingRefunds }] = await Promise.all([
+    admin
+      .from("booking_payments")
+      .select("*")
+      .eq("booking_id", params.bookingId)
+      .in("status", ["completed", "partially_refunded"])
+      .not("square_payment_id", "is", null)
+      .order("created_at", { ascending: false }),
+    admin
+      .from("booking_refunds")
+      .select("booking_payment_id, amount_cents, status")
+      .eq("booking_id", params.bookingId)
+      .in("status", ["pending", "completed"]),
+  ]);
+
+  // Sum both completed and in-flight pending refunds per payment to prevent over-refunding
+  const reservedByPayment = new Map<string, number>();
+  for (const r of existingRefunds ?? []) {
+    const pid = String(r.booking_payment_id);
+    reservedByPayment.set(
+      pid,
+      (reservedByPayment.get(pid) ?? 0) + Number(r.amount_cents || 0)
+    );
+  }
 
   let remainingToRefund = params.targetRefundCents;
   let totalRefundedThisCall = 0;
@@ -40,75 +58,119 @@ async function issueSquareRefundsForAmount(params: {
   for (const pay of payments ?? []) {
     if (remainingToRefund <= 0) break;
 
+    const alreadyReserved = Math.max(
+      Number(pay.refunded_cents || 0),
+      reservedByPayment.get(String(pay.id)) ?? 0
+    );
     const refundableOnPayment = Math.max(
       0,
-      Number(pay.amount_cents || 0) - Number(pay.refunded_cents || 0)
+      Number(pay.amount_cents || 0) - alreadyReserved
     );
     if (refundableOnPayment <= 0 || !pay.square_payment_id) continue;
 
     const chunkCents = Math.min(remainingToRefund, refundableOnPayment);
-    const idempotencyKey = crypto.randomUUID();
+    const idempotencyKey = deterministicUuid(
+      `${params.idempotencyScope}:${params.bookingId}:${pay.id}:${alreadyReserved}:${chunkCents}`
+    );
     const currency = (pay.currency || "CAD").toUpperCase() as Square.Currency;
 
-    const refundRes = await squareClient.refunds.refundPayment({
-      idempotencyKey,
-      paymentId: pay.square_payment_id,
-      amountMoney: {
-        amount: BigInt(chunkCents),
+    // Reserve refund row in DB first (UNIQUE idempotency_key guarantees single execution across retries)
+    const { data: reservedRow, error: reserveErr } = await admin
+      .from("booking_refunds")
+      .insert({
+        booking_id: params.bookingId,
+        booking_payment_id: pay.id,
+        idempotency_key: idempotencyKey,
         currency,
-      },
-      reason: params.reason.slice(0, 192),
-    });
-
-    const sqRefund = refundRes.refund;
-    const mappedStatus =
-      sqRefund?.status === "COMPLETED"
-        ? "completed"
-        : sqRefund?.status === "FAILED"
-          ? "failed"
-          : sqRefund?.status === "REJECTED"
-            ? "rejected"
-            : "pending";
-
-    await admin.from("booking_refunds").insert({
-      booking_id: params.bookingId,
-      booking_payment_id: pay.id,
-      square_refund_id: sqRefund?.id ?? null,
-      idempotency_key: idempotencyKey,
-      currency,
-      amount_cents: chunkCents,
-      status: mappedStatus === "pending" ? "completed" : mappedStatus,
-      reason: params.reason,
-      initiated_by: params.initiatedBy,
-      is_admin_override: params.isAdminOverride,
-    });
-
-    const newRefundedCents = Number(pay.refunded_cents || 0) + chunkCents;
-    await admin
-      .from("booking_payments")
-      .update({
-        refunded_cents: newRefundedCents,
-        status:
-          newRefundedCents >= Number(pay.amount_cents || 0)
-            ? "refunded"
-            : "partially_refunded",
-        updated_at: new Date().toISOString(),
+        amount_cents: chunkCents,
+        status: "pending",
+        reason: params.reason,
+        initiated_by: params.initiatedBy,
+        is_admin_override: params.isAdminOverride,
       })
-      .eq("id", pay.id);
+      .select("id")
+      .single();
 
-    if (sqRefund?.id) refundIds.push(sqRefund.id);
-    totalRefundedThisCall += chunkCents;
-    remainingToRefund -= chunkCents;
+    if (reserveErr || !reservedRow) {
+      if (reserveErr?.code === "23505") {
+        // Already submitted concurrently with the same deterministic key
+        continue;
+      }
+      throw new Error(reserveErr?.message || "Failed to reserve refund ledger row.");
+    }
+
+    try {
+      const refundRes = await squareClient.refunds.refundPayment({
+        idempotencyKey,
+        paymentId: pay.square_payment_id,
+        amountMoney: {
+          amount: BigInt(chunkCents),
+          currency,
+        },
+        reason: params.reason.slice(0, 192),
+      });
+
+      const sqRefund = refundRes.refund;
+      const mappedStatus =
+        sqRefund?.status === "COMPLETED"
+          ? "completed"
+          : sqRefund?.status === "FAILED"
+            ? "failed"
+            : sqRefund?.status === "REJECTED"
+              ? "rejected"
+              : "pending";
+
+      await admin
+        .from("booking_refunds")
+        .update({
+          square_refund_id: sqRefund?.id ?? null,
+          status: mappedStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", reservedRow.id);
+
+      if (mappedStatus === "completed") {
+        const newRefundedCents = alreadyReserved + chunkCents;
+        await admin
+          .from("booking_payments")
+          .update({
+            refunded_cents: newRefundedCents,
+            status:
+              newRefundedCents >= Number(pay.amount_cents || 0)
+                ? "refunded"
+                : "partially_refunded",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", pay.id);
+      }
+
+      if (sqRefund?.id) refundIds.push(sqRefund.id);
+      totalRefundedThisCall += chunkCents;
+      remainingToRefund -= chunkCents;
+    } catch (sqErr) {
+      // Mark reserved row failed so retries aren't permanently blocked
+      await admin
+        .from("booking_refunds")
+        .update({
+          status: "failed",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", reservedRow.id);
+      throw sqErr;
+    }
   }
 
   return { totalRefundedThisCall, refundIds };
 }
 
 /**
- * Cancels an existing reservation with ownership verification, 24-hour policy check,
- * 1-night deposit retention (< 24h), and automated Square refunds.
+ * Cancels an existing reservation with ownership verification, atomic DB status lock
+ * (preventing double-refund race conditions), 24-hour policy check, and automated Square refunds.
  */
 export async function cancelBooking(bookingId: string) {
+  let lockedBookingId: string | null = null;
+  let refundedCents = 0;
+
   try {
     const supabase = await createClient();
     const {
@@ -116,53 +178,81 @@ export async function cancelBooking(bookingId: string) {
     } = await supabase.auth.getUser();
 
     if (!user) {
-      return { success: false, error: "Please sign in to cancel a reservation." };
+      return {
+        success: false,
+        error: "Please sign in to cancel a reservation.",
+      };
     }
 
     const admin = createAdminClient();
-    const [{ data: profile }, { data: booking }, settings] = await Promise.all([
-      admin.from("profiles").select("role").eq("id", user.id).maybeSingle(),
-      admin.from("bookings").select("*").eq("id", bookingId).maybeSingle(),
-      getPublicHotelSettings(),
-    ]);
+    const [{ data: profile }, { data: existingBooking }, settings] =
+      await Promise.all([
+        admin.from("profiles").select("role").eq("id", user.id).maybeSingle(),
+        admin.from("bookings").select("*").eq("id", bookingId).maybeSingle(),
+        getPublicHotelSettings(),
+      ]);
 
-    if (!booking) {
+    if (!existingBooking) {
       return { success: false, error: "Reservation not found." };
     }
 
     const isAdmin = profile?.role === "admin";
-    if (booking.user_id !== user.id && !isAdmin) {
+    if (existingBooking.user_id !== user.id && !isAdmin) {
       return {
         success: false,
         error: "You are not authorized to cancel this reservation.",
       };
     }
 
-    if (booking.status === "cancelled") {
-      return { success: false, error: "This reservation is already cancelled." };
+    if (existingBooking.status !== "confirmed") {
+      return {
+        success: false,
+        error: "This reservation cannot be cancelled in its current state.",
+      };
     }
+
+    // Atomic state lock: only one concurrent request can transition confirmed -> cancelling
+    const { data: lockedBooking } = await admin
+      .from("bookings")
+      .update({
+        status: "cancelling",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", bookingId)
+      .eq("status", "confirmed")
+      .select("*")
+      .maybeSingle();
+
+    if (!lockedBooking) {
+      return {
+        success: false,
+        error: "This reservation is already being cancelled.",
+      };
+    }
+
+    lockedBookingId = lockedBooking.id;
 
     const eligibility = calculateRefundEligibility(
       {
-        check_in: String(booking.check_in),
-        nightly_rate_cents: Number(booking.nightly_rate_cents || 0),
-        deposit_required_cents: Number(booking.deposit_required_cents || 0),
-        amount_paid_cents: Number(booking.amount_paid_cents || 0),
-        amount_refunded_cents: Number(booking.amount_refunded_cents || 0),
+        check_in: String(lockedBooking.check_in),
+        nightly_rate_cents: Number(lockedBooking.nightly_rate_cents || 0),
+        deposit_required_cents: Number(lockedBooking.deposit_required_cents || 0),
+        amount_paid_cents: Number(lockedBooking.amount_paid_cents || 0),
+        amount_refunded_cents: Number(lockedBooking.amount_refunded_cents || 0),
       },
       settings
     );
 
-    let refundedCents = 0;
     if (eligibility.refundableCents > 0) {
       const refundResult = await issueSquareRefundsForAmount({
-        bookingId: booking.id,
+        bookingId: lockedBooking.id,
         targetRefundCents: eligibility.refundableCents,
         reason: eligibility.isFreeWindow
           ? `Guest cancelled within free ${settings.free_cancellation_hours}h window`
           : `Guest cancelled within ${settings.free_cancellation_hours}h (1-night deposit retained)`,
         initiatedBy: user.id,
         isAdminOverride: false,
+        idempotencyScope: "cancel",
       });
       refundedCents = refundResult.totalRefundedThisCall;
     }
@@ -178,9 +268,9 @@ export async function cancelBooking(bookingId: string) {
         expires_at: null,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", booking.id);
+      .eq("id", lockedBooking.id);
 
-    await recomputeBookingRollup(booking.id);
+    await recomputeBookingRollup(lockedBooking.id);
 
     revalidatePath("/profile");
     revalidatePath("/admin/dashboard");
@@ -190,9 +280,22 @@ export async function cancelBooking(bookingId: string) {
       success: true,
       refundedCents,
       retainedDepositCents: eligibility.retainedDepositCents,
-      currency: booking.currency || settings.currency || "CAD",
+      currency: lockedBooking.currency || settings.currency || "CAD",
     };
   } catch (err) {
+    // Roll back lock to confirmed if Square failed before refunding anything
+    if (lockedBookingId && refundedCents === 0) {
+      const admin = createAdminClient();
+      await admin
+        .from("bookings")
+        .update({
+          status: "confirmed",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", lockedBookingId)
+        .eq("status", "cancelling");
+    }
+
     const formatted = formatSquareError(err);
     console.error("Cancel booking error:", err);
     return { success: false, error: formatted.message };
@@ -228,20 +331,34 @@ export async function adminRefundBooking(params: {
       return { success: false, error: "Administrator privileges required." };
     }
 
-    const { data: booking } = await admin
-      .from("bookings")
-      .select("*")
-      .eq("id", params.bookingId)
-      .maybeSingle();
+    const [{ data: booking }, { data: activeRefunds }] = await Promise.all([
+      admin
+        .from("bookings")
+        .select("*")
+        .eq("id", params.bookingId)
+        .maybeSingle(),
+      admin
+        .from("booking_refunds")
+        .select("amount_cents")
+        .eq("booking_id", params.bookingId)
+        .in("status", ["pending", "completed"]),
+    ]);
 
     if (!booking) {
       return { success: false, error: "Reservation not found." };
     }
 
+    const reservedRefundTotal = Math.max(
+      Number(booking.amount_refunded_cents || 0),
+      (activeRefunds ?? []).reduce(
+        (sum, r) => sum + Number(r.amount_cents || 0),
+        0
+      )
+    );
+
     const maxRefundable = Math.max(
       0,
-      Number(booking.amount_paid_cents || 0) -
-        Number(booking.amount_refunded_cents || 0)
+      Number(booking.amount_paid_cents || 0) - reservedRefundTotal
     );
 
     const safeAmountCents = Math.min(
@@ -262,6 +379,7 @@ export async function adminRefundBooking(params: {
       reason: params.reason.trim() || "Admin override refund",
       initiatedBy: user.id,
       isAdminOverride: true,
+      idempotencyScope: `admin-${Date.now()}`,
     });
 
     await recomputeBookingRollup(booking.id);
@@ -387,9 +505,6 @@ export async function syncBookingPaymentStatus(bookingId: string) {
   }
 }
 
-/**
- * Legacy alias kept temporarily so any older imports compile while delegating to safe cancelBooking.
- */
 export async function deleteBooking(bookingId: string) {
   return cancelBooking(bookingId);
 }

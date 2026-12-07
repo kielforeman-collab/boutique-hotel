@@ -11,6 +11,7 @@ import {
   formatSquareError,
   getActiveSquareContext,
 } from "@/lib/square";
+import { checkRateLimit } from "@/lib/security";
 import {
   calculateInclusiveStayPricing,
   parseAndValidateStayDates,
@@ -69,6 +70,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const rl = checkRateLimit({
+      key: `sq-charge:${user.id}`,
+      maxRequests: 8,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many payment attempts. Please wait ${rl.retryAfterSeconds}s and try again.`,
+        },
+        { status: 429 }
+      );
+    }
+
     // 2. Validate dates & load active Square runtime config from GUI settings + Vault
     const dateCheck = parseAndValidateStayDates(checkIn, checkOut);
     if (!dateCheck.ok) {
@@ -100,8 +115,24 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // 3. Expire stale holds & fetch room rate from DB
+    // 3. Expire stale holds, cap active pending holds per user, & fetch room rate from DB
     await expireStaleBookingHolds();
+
+    const { count: activeHoldCount } = await admin
+      .from("bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("status", "pending_payment");
+
+    if ((activeHoldCount ?? 0) >= 2) {
+      return NextResponse.json(
+        {
+          error:
+            "You already have pending payment holds in progress. Complete or wait for them to expire before starting another.",
+        },
+        { status: 429 }
+      );
+    }
 
     const { data: room, error: roomError } = await admin
       .from("rooms")

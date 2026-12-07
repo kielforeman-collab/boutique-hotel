@@ -326,23 +326,23 @@ export default function SquarePaymentForm({
         throw new Error("Square did not return a payment token.");
       }
 
-      let verificationToken: string | undefined;
-      try {
-        const verificationResult = await paymentsRef.current.verifyBuyer(
-          tokenResult.token,
-          {
-            amount: amountFormattedDecimal,
-            currencyCode: currency.toUpperCase(),
-            intent: "CHARGE",
-            billingContact: buyerEmail ? { email: buyerEmail } : {},
-          }
+      const verificationResult = await paymentsRef.current.verifyBuyer(
+        tokenResult.token,
+        {
+          amount: amountFormattedDecimal,
+          currencyCode: currency.toUpperCase(),
+          intent: "CHARGE",
+          billingContact: buyerEmail ? { email: buyerEmail } : {},
+        }
+      );
+
+      if (!verificationResult?.token) {
+        throw new Error(
+          "Cardholder 3D Secure verification did not complete. Please try again."
         );
-        verificationToken = verificationResult?.token;
-      } catch (verifyErr) {
-        console.warn("3DS verifyBuyer skipped/failed:", verifyErr);
       }
 
-      await submitTokenToServer(tokenResult.token, verificationToken);
+      await submitTokenToServer(tokenResult.token, verificationResult.token);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Payment failed.");
     } finally {

@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { supabase } from '@/lib/supabase';
+import { deleteAdminRoom } from '@/lib/services/adminRoomAction';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Plus, Trash2, Loader2, Hotel, AlertCircle } from 'lucide-react';
 
@@ -19,39 +21,40 @@ export default function AdminRoomsPage() {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchRooms = async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from('rooms')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (data) setRooms(data);
-    setLoading(false);
-  };
-
   useEffect(() => {
-    fetchRooms();
+    let active = true;
+    async function loadRooms() {
+      const { data } = await supabase
+        .from('rooms')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (active) {
+        if (data) setRooms(data);
+        setLoading(false);
+      }
+    }
+    void loadRooms();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleDelete = async (room: Room) => {
     if (!confirm(`Are you sure you want to permanently delete: ${room.name}?`)) return;
 
     try {
-      const { error } = await supabase
-        .from('rooms')
-        .delete()
-        .eq('id', room.id);
+      const result = await deleteAdminRoom(room.id);
 
-      if (error) {
-        alert(`Error: ${error.message}`);
+      if (!result.success) {
+        toast.error(result.error || "Could not delete suite.");
         return;
       }
 
       setRooms((prev) => prev.filter((r) => r.id !== room.id));
-      alert("Property removed successfully! ✅");
-    } catch (err) {
-      alert("An unexpected error occurred.");
+      toast.success("Property removed successfully!");
+    } catch {
+      toast.error("An unexpected error occurred.");
     }
   };
 

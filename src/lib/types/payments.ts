@@ -259,6 +259,23 @@ export const CANADIAN_PROVINCE_TAX_PRESETS: Record<
   },
 };
 
+const OptionalHttpsUrlSchema = z
+  .string()
+  .trim()
+  .max(512)
+  .refine(
+    (val) => {
+      if (val === "") return true;
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    },
+    { message: "Webhook URL must be a valid https:// URL or left empty." }
+  );
+
 export const AdminSettingsUpdateSchema = z.object({
   currency: z.string().trim().min(3).max(3).toUpperCase(),
   timezone: z.string().trim().min(1).max(64),
@@ -277,10 +294,10 @@ export const AdminSettingsUpdateSchema = z.object({
   square_environment: SquareEnvironmentModeSchema,
   square_sandbox_app_id: z.string().trim().max(255),
   square_sandbox_location_id: z.string().trim().max(255),
-  square_sandbox_webhook_url: z.string().trim().max(512),
+  square_sandbox_webhook_url: OptionalHttpsUrlSchema,
   square_production_app_id: z.string().trim().max(255),
   square_production_location_id: z.string().trim().max(255),
-  square_production_webhook_url: z.string().trim().max(512),
+  square_production_webhook_url: OptionalHttpsUrlSchema,
 });
 
 export const AdminSecretsUpdateSchema = z.object({

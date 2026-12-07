@@ -47,12 +47,20 @@ INSERT INTO public.hotel_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 ALTER TABLE public.hotel_settings ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Public read hotel_settings" ON public.hotel_settings;
-CREATE POLICY "Public read hotel_settings"
+DROP POLICY IF EXISTS "Admins read hotel_settings" ON public.hotel_settings;
+CREATE POLICY "Admins read hotel_settings"
   ON public.hotel_settings
   FOR SELECT
-  USING (true);
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE p.id = auth.uid()
+        AND p.role = 'admin'
+    )
+  );
 
 -- Only service_role (via verified Admin Server Actions) may insert/update/delete hotel_settings.
+REVOKE INSERT, UPDATE, DELETE ON public.hotel_settings FROM anon, authenticated;
 
 -- ============================================================================
 -- 2. Service-Role-Only Supabase Vault RPCs (Encrypted Square Secrets at Rest)
@@ -290,3 +298,63 @@ $$;
 
 REVOKE ALL ON FUNCTION public.expire_stale_booking_holds() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.expire_stale_booking_holds() TO service_role;
+
+-- ============================================================================
+-- 8. Explicit RLS Hardening for Legacy bookings & rooms Tables
+-- ============================================================================
+ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
+
+-- Drop any legacy permissive client write policies on bookings
+DO $$
+DECLARE
+  pol RECORD;
+BEGIN
+  FOR pol IN
+    SELECT policyname
+    FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'bookings'
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.bookings', pol.policyname);
+  END LOOP;
+END;
+$$;
+
+CREATE POLICY "Users and admins read bookings"
+  ON public.bookings
+  FOR SELECT
+  USING (
+    auth.uid() = user_id
+    OR EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE p.id = auth.uid()
+        AND p.role = 'admin'
+    )
+  );
+
+-- All booking creation, payment capture, cancellation, and refund updates occur server-side via service_role
+REVOKE INSERT, UPDATE, DELETE ON public.bookings FROM anon, authenticated;
+
+ALTER TABLE public.rooms ENABLE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE
+  pol RECORD;
+BEGIN
+  FOR pol IN
+    SELECT policyname
+    FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'rooms'
+  LOOP
+    EXECUTE format('DROP POLICY IF EXISTS %I ON public.rooms', pol.policyname);
+  END LOOP;
+END;
+$$;
+
+CREATE POLICY "Public read rooms"
+  ON public.rooms
+  FOR SELECT
+  USING (true);
+
+-- Room creation & deletion run exclusively through verified Admin Server Actions using service_role
+REVOKE INSERT, UPDATE, DELETE ON public.rooms FROM anon, authenticated;
+

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
 import { WebhooksHelper } from "square";
+import { z } from "zod";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getServerSquareRuntimeConfig } from "@/lib/services/settingsService";
 import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
@@ -8,14 +9,27 @@ import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function deriveWebhookUrl(request: NextRequest): string {
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
-  if (forwardedHost) {
-    return `${forwardedProto}://${forwardedHost}/api/webhooks/square`;
-  }
-  const url = new URL(request.url);
-  return `${url.origin}${url.pathname}`;
+const SquareWebhookEventSchema = z.object({
+  event_id: z.string().min(1).optional(),
+  type: z.string().min(1).optional(),
+  merchant_id: z.string().optional(),
+  data: z
+    .object({
+      id: z.string().optional(),
+      object: z
+        .object({
+          payment: z.record(z.string(), z.unknown()).optional(),
+          refund: z.record(z.string(), z.unknown()).optional(),
+          dispute: z.record(z.string(), z.unknown()).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+function deriveTrustedWebhookUrl(request: NextRequest): string {
+  // Never trust raw X-Forwarded-Host headers when computing HMAC signed URLs
+  return `${request.nextUrl.origin}/api/webhooks/square`;
 }
 
 async function verifyAgainstConfiguredSecrets(
@@ -26,7 +40,7 @@ async function verifyAgainstConfiguredSecrets(
   const activeConfig = await getServerSquareRuntimeConfig();
   const candidates: Array<{ signatureKey: string; notificationUrl: string }> = [];
 
-  const fallbackUrl = deriveWebhookUrl(request);
+  const fallbackUrl = deriveTrustedWebhookUrl(request);
 
   if (activeConfig.webhookSignatureKey) {
     candidates.push({
@@ -35,7 +49,6 @@ async function verifyAgainstConfiguredSecrets(
     });
   }
 
-  // Also check the alternate environment key in case a sandbox webhook arrives while in production or vice versa
   const altEnv =
     activeConfig.environment === "production" ? "sandbox" : "production";
   const altConfig = await getServerSquareRuntimeConfig(altEnv);
@@ -89,20 +102,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const event = JSON.parse(rawBody) as {
-      event_id?: string;
-      type?: string;
-      merchant_id?: string;
-      data?: {
-        id?: string;
-        object?: {
-          payment?: Record<string, unknown>;
-          refund?: Record<string, unknown>;
-          dispute?: Record<string, unknown>;
-        };
-      };
-    };
+    const parsedEvent = SquareWebhookEventSchema.safeParse(JSON.parse(rawBody));
+    if (!parsedEvent.success) {
+      return NextResponse.json(
+        { error: "Malformed Square webhook payload." },
+        { status: 400 }
+      );
+    }
 
+    const event = parsedEvent.data;
     const eventId = event.event_id;
     const eventType = event.type ?? "unknown";
 
@@ -112,7 +120,7 @@ export async function POST(request: NextRequest) {
 
     const admin = createAdminClient();
 
-    // Idempotency check: record event_id first; if duplicate, acknowledge immediately
+    // Idempotency check: record event_id first; fail closed (500) on DB error so Square retries
     const { data: insertedEvent, error: insertError } = await admin
       .from("square_webhook_events")
       .upsert(
@@ -130,10 +138,13 @@ export async function POST(request: NextRequest) {
 
     if (insertError) {
       console.error("Webhook idempotency insert error:", insertError.message);
+      return NextResponse.json(
+        { error: "Temporary database error recording webhook event." },
+        { status: 500 }
+      );
     }
 
-    // If ignoreDuplicates skipped inserting, event was already processed
-    if (!insertedEvent && !insertError) {
+    if (!insertedEvent) {
       return NextResponse.json({ received: true, duplicate: true });
     }
 

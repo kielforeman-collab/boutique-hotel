@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { headers } from "next/headers";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { Client as PgClient } from "pg";
 import { createClient } from "@/utils/supabase/server";
@@ -29,6 +30,8 @@ const REQUIRED_WEBHOOK_EVENTS = [
   "refund.updated",
   "dispute.state.updated",
 ];
+
+const SUPABASE_PG_HOST_RE = /^[a-z0-9.-]+\.(supabase\.co|pooler\.supabase\.com)$/i;
 
 export interface SetupDiagnostics {
   env: {
@@ -113,6 +116,8 @@ function getLast4Hint(secret: string): string {
 }
 
 export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
+  await requireAdmin();
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const hasSupabaseUrl = Boolean(
     supabaseUrl && !supabaseUrl.includes("placeholder")
@@ -216,7 +221,7 @@ export async function getSetupDiagnostics(): Promise<SetupDiagnostics> {
 
 /**
  * 1-Click Database Migration Installer from /admin/setup GUI.
- * Uses the admin-provided Postgres URI once in memory (never stored or logged) to run the SQL migration.
+ * Strictly validates that target host is a Supabase Postgres host and enforces verified TLS.
  */
 export async function runMigrationFromGui(databaseUrl: string) {
   let pgClient: PgClient | null = null;
@@ -224,18 +229,38 @@ export async function runMigrationFromGui(databaseUrl: string) {
     await requireAdmin();
 
     const trimmed = databaseUrl.trim();
-    if (!trimmed.startsWith("postgres://") && !trimmed.startsWith("postgresql://")) {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(trimmed);
+    } catch {
+      return {
+        success: false,
+        error: "Invalid PostgreSQL connection string format.",
+      };
+    }
+
+    if (
+      parsedUrl.protocol !== "postgres:" &&
+      parsedUrl.protocol !== "postgresql:"
+    ) {
+      return {
+        success: false,
+        error: "Connection string must start with postgresql://",
+      };
+    }
+
+    if (!SUPABASE_PG_HOST_RE.test(parsedUrl.hostname)) {
       return {
         success: false,
         error:
-          "Please paste a valid Supabase PostgreSQL connection string starting with postgresql://",
+          "For security, 1-click GUI migration only connects to *.supabase.co or *.pooler.supabase.com hosts. For self-hosted Postgres, use Copy Migration SQL.",
       };
     }
 
     const sql = await loadMigrationSql();
     pgClient = new PgClient({
       connectionString: trimmed,
-      ssl: { rejectUnauthorized: false },
+      ssl: { rejectUnauthorized: true },
       connectionTimeoutMillis: 15000,
     });
 
@@ -253,8 +278,8 @@ export async function runMigrationFromGui(databaseUrl: string) {
       success: false,
       error:
         err instanceof Error
-          ? err.message
-          : "Database migration failed. You can also copy the SQL into Supabase SQL Editor.",
+          ? `${err.message} (Tip: you can also click Copy Migration SQL and run it directly in Supabase SQL Editor.)`
+          : "Database migration failed. Use Copy Migration SQL in Supabase SQL Editor.",
     };
   } finally {
     if (pgClient) {
@@ -630,7 +655,8 @@ export async function applyProvincePresetAction(provinceCode: string) {
 
 /**
  * Local development convenience ONLY: writes the 3 Supabase keys to .env.local from /setup GUI.
- * Strictly blocked in production (Vercel/cloud deployments manage env vars in their dashboard).
+ * Strictly blocked in production, blocked on non-loopback hosts, rejects newline/quote injection,
+ * and refuses to overwrite an already-configured environment.
  */
 export async function writeLocalEnvFromSetupGui(params: {
   supabaseUrl: string;
@@ -645,26 +671,76 @@ export async function writeLocalEnvFromSetupGui(params: {
     };
   }
 
+  const reqHeaders = await headers();
+  const host = (reqHeaders.get("host") || "").toLowerCase();
+  const isLoopback =
+    host.startsWith("localhost:") ||
+    host === "localhost" ||
+    host.startsWith("127.0.0.1:") ||
+    host === "127.0.0.1";
+
+  if (!isLoopback) {
+    return {
+      success: false,
+      error: "Local .env.local bootstrap is restricted to localhost only.",
+    };
+  }
+
+  if (
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY &&
+    process.env.SUPABASE_SERVICE_ROLE_KEY
+  ) {
+    return {
+      success: false,
+      error:
+        "Supabase environment variables are already configured. Edit .env.local directly to rotate them.",
+    };
+  }
+
   const url = params.supabaseUrl.trim();
   const anon = params.supabaseAnonKey.trim();
   const service = params.supabaseServiceRoleKey.trim();
 
-  if (!url.startsWith("https://") || !anon || !service) {
+  const unsafeCharsRe = /[\r\n\0"'`\\$\s]/;
+  if (
+    unsafeCharsRe.test(url) ||
+    unsafeCharsRe.test(anon) ||
+    unsafeCharsRe.test(service)
+  ) {
     return {
       success: false,
-      error: "Please fill in all three Supabase keys (URL must start with https://).",
+      error: "Supabase keys must not contain spaces, quotes, or newline characters.",
+    };
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    return { success: false, error: "Invalid NEXT_PUBLIC_SUPABASE_URL." };
+  }
+
+  if (parsedUrl.protocol !== "https:" || !anon || !service) {
+    return {
+      success: false,
+      error:
+        "Please fill in all three Supabase keys (URL must start with https://).",
     };
   }
 
   const envContent = [
     "# Generated by LuxeStay GUI Setup Wizard",
-    `NEXT_PUBLIC_SUPABASE_URL=${url}`,
+    `NEXT_PUBLIC_SUPABASE_URL=${parsedUrl.origin}`,
     `NEXT_PUBLIC_SUPABASE_ANON_KEY=${anon}`,
     `SUPABASE_SERVICE_ROLE_KEY=${service}`,
     "",
   ].join("\n");
 
-  await fs.writeFile(path.join(process.cwd(), ".env.local"), envContent, "utf8");
+  await fs.writeFile(path.join(process.cwd(), ".env.local"), envContent, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
 
   return { success: true };
 }

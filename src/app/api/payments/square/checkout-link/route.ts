@@ -8,6 +8,7 @@ import {
   formatSquareError,
   getActiveSquareContext,
 } from "@/lib/square";
+import { checkRateLimit, getTrustedOrigin } from "@/lib/security";
 import {
   calculateInclusiveStayPricing,
   parseAndValidateStayDates,
@@ -22,15 +23,6 @@ const CheckoutLinkSchema = z.object({
   checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   paymentPlan: z.enum(["deposit", "full"]).default("deposit"),
 });
-
-function getRequestOrigin(request: NextRequest): string {
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
-  if (forwardedHost) {
-    return `${forwardedProto}://${forwardedHost}`;
-  }
-  return new URL(request.url).origin;
-}
 
 export async function POST(request: NextRequest) {
   let createdBookingId: string | null = null;
@@ -60,6 +52,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const rl = checkRateLimit({
+      key: `sq-checkout-link:${user.id}`,
+      maxRequests: 8,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many checkout attempts. Please wait ${rl.retryAfterSeconds}s and try again.`,
+        },
+        { status: 429 }
+      );
+    }
+
     const dateCheck = parseAndValidateStayDates(checkIn, checkOut);
     if (!dateCheck.ok) {
       return NextResponse.json({ error: dateCheck.error }, { status: 400 });
@@ -75,6 +81,22 @@ export async function POST(request: NextRequest) {
 
     await expireStaleBookingHolds();
     const admin = createAdminClient();
+
+    const { count: activeHoldCount } = await admin
+      .from("bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("status", "pending_payment");
+
+    if ((activeHoldCount ?? 0) >= 2) {
+      return NextResponse.json(
+        {
+          error:
+            "You already have 2 pending checkout holds. Complete or wait for them to expire before creating another.",
+        },
+        { status: 429 }
+      );
+    }
 
     const { data: room, error: roomError } = await admin
       .from("rooms")
@@ -181,7 +203,7 @@ export async function POST(request: NextRequest) {
           : `Full Stay Payment (${checkIn} to ${checkOut})`,
     });
 
-    const origin = getRequestOrigin(request);
+    const origin = getTrustedOrigin(request, config.webhookUrl);
     const redirectUrl = `${origin}/checkout/confirmation?bookingId=${booking.id}`;
 
     const linkRes = await squareClient.checkout.paymentLinks.create({

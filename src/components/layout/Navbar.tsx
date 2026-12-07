@@ -23,6 +23,17 @@ export default async function Navbar() {
     isAdmin = profile?.role === "admin";
   }
 
-  // بنبعت البيانات للمكون التفاعلي (Client Component)
-  return <NavbarClient user={user} isAdmin={isAdmin} />;
+  const safeUser = user
+    ? {
+        email: user.email ?? null,
+        avatarUrl:
+          (typeof user.user_metadata?.avatar_url === "string"
+            ? user.user_metadata.avatar_url
+            : typeof user.user_metadata?.picture === "string"
+              ? user.user_metadata.picture
+              : null),
+      }
+    : null;
+
+  return <NavbarClient user={safeUser} isAdmin={isAdmin} />;
 }
