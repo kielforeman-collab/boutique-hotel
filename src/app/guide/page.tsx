@@ -234,6 +234,7 @@ export default function HotelGuidePage() {
                   src="/images/guide/east-pender-balconies.jpg"
                   alt="Historic recessed brick balconies along Keefer and East Pender streets at twilight"
                   fill
+                  loading="eager"
                   className="object-cover"
                   sizes="(max-width: 1024px) 50vw, 25vw"
                 />
@@ -245,6 +246,7 @@ export default function HotelGuidePage() {
                   src="/images/guide/heritage-tea-vault.jpg"
                   alt="Heritage wooden tea drawers and ceramic canisters on East Pender Street"
                   fill
+                  loading="eager"
                   className="object-cover"
                   sizes="(max-width: 1024px) 50vw, 25vw"
                 />
