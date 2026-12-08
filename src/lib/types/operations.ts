@@ -21,6 +21,8 @@ export const EMAIL_TEMPLATES = [
   "housekeeping_digest",
   "waitlist_available",
   "gift_voucher",
+  "concierge_message",
+  "concierge_scheduled",
   "test",
 ] as const;
 

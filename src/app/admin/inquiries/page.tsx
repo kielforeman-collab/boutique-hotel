@@ -9,6 +9,14 @@ import type {
   WaitlistEntryRecord,
   WaitlistStatus,
 } from "@/lib/types/operations";
+import { getPublicHotelSettings } from "@/lib/services/settingsService";
+import {
+  buildBookingThreads,
+  DEFAULT_MESSAGE_TEMPLATES,
+  type BookingMessageRecord,
+  type MessageTemplateRecord,
+  type ThreadBookingContext,
+} from "@/lib/services/messagingUtils";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +37,16 @@ export default async function AdminInquiriesPage() {
   if (profile?.role !== "admin") redirect("/");
 
   const admin = createAdminClient();
-  const [inquiriesRes, reviewsRes, waitlistRes, roomsRes] = await Promise.all([
+  const [
+    inquiriesRes,
+    reviewsRes,
+    waitlistRes,
+    roomsRes,
+    messagesRes,
+    templatesRes,
+    bookingsRes,
+    settings,
+  ] = await Promise.all([
     admin
       .from("guest_inquiries")
       .select("*")
@@ -46,6 +63,20 @@ export default async function AdminInquiriesPage() {
       .order("created_at", { ascending: false })
       .limit(300),
     admin.from("rooms").select("id, name"),
+    admin
+      .from("booking_messages")
+      .select("*")
+      .order("created_at", { ascending: true })
+      .limit(500),
+    admin.from("message_templates").select("*").eq("is_active", true),
+    admin
+      .from("bookings")
+      .select(
+        "id, room_id, confirmation_code, guest_name, guest_email, check_in, check_out, status"
+      )
+      .order("created_at", { ascending: false })
+      .limit(400),
+    getPublicHotelSettings(),
   ]);
 
   const roomNameMap = new Map<string, string>(
@@ -117,11 +148,59 @@ export default async function AdminInquiriesPage() {
         created_at: String(r.created_at ?? ""),
       }));
 
+  const flatMessages: BookingMessageRecord[] = messagesRes.error
+    ? []
+    : ((messagesRes.data ?? []) as Array<Record<string, unknown>>).map((m) => ({
+        id: String(m.id),
+        booking_id: String(m.booking_id),
+        sender_role: (m.sender_role === "staff" || m.sender_role === "system"
+          ? m.sender_role
+          : "guest") as BookingMessageRecord["sender_role"],
+        sender_name: String(m.sender_name ?? ""),
+        body: String(m.body ?? ""),
+        template_slug: m.template_slug ? String(m.template_slug) : null,
+        read_at: m.read_at ? String(m.read_at) : null,
+        created_at: String(m.created_at ?? ""),
+      }));
+
+  const threadBookings: ThreadBookingContext[] = (
+    (bookingsRes.data ?? []) as Array<Record<string, unknown>>
+  ).map((b) => ({
+    id: String(b.id),
+    confirmation_code: String(b.confirmation_code || String(b.id).slice(0, 8)),
+    guest_name: String(b.guest_name ?? "Guest"),
+    guest_email: String(b.guest_email ?? ""),
+    room_name: roomNameMap.get(String(b.room_id)) || "Heritage Suite",
+    check_in: String(b.check_in ?? "").slice(0, 10),
+    check_out: String(b.check_out ?? "").slice(0, 10),
+    status: String(b.status ?? "confirmed"),
+  }));
+
+  const messageThreads = buildBookingThreads(flatMessages, threadBookings);
+  const messageTemplates: MessageTemplateRecord[] =
+    !templatesRes.error && templatesRes.data && templatesRes.data.length > 0
+      ? (templatesRes.data as Array<Record<string, unknown>>).map((t) => ({
+          id: String(t.id),
+          slug: String(t.slug),
+          title: String(t.title),
+          trigger_type: String(
+            t.trigger_type
+          ) as MessageTemplateRecord["trigger_type"],
+          body_template: String(t.body_template),
+          is_active: Boolean(t.is_active),
+        }))
+      : DEFAULT_MESSAGE_TEMPLATES;
+
   return (
     <AdminInquiriesClient
       initialInquiries={inquiries}
       initialReviews={reviews}
       initialWaitlist={waitlist}
+      initialMessageThreads={messageThreads}
+      messageTemplates={messageTemplates}
+      hotelName={settings.hotel_name}
+      checkinHour={settings.checkin_hour}
+      checkoutHour={settings.checkout_hour}
     />
   );
 }

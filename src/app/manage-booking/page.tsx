@@ -26,6 +26,7 @@ import { formatCurrency } from "@/lib/utils";
 import RescheduleBookingPanel from "@/components/bookings/RescheduleBookingPanel";
 import WriteReviewPanel from "@/components/bookings/WriteReviewPanel";
 import PreArrivalCheckInPanel from "@/components/bookings/PreArrivalCheckInPanel";
+import BookingMessagesPanel from "@/components/bookings/BookingMessagesPanel";
 import type { PricingLineItem, RefundEligibility } from "@/lib/types/payments";
 
 interface ManagedBooking {
@@ -765,6 +766,15 @@ function ManageBookingContent() {
                   />
                 </div>
               )}
+
+              {/* In-App Concierge Messaging Thread */}
+              <div className="pt-4 border-t border-outline-variant">
+                <BookingMessagesPanel
+                  bookingId={result.booking.id}
+                  guestToken={result.guestToken}
+                  hotelName={result.policy.hotelName}
+                />
+              </div>
 
               {/* Concierge Footer */}
               <div className="pt-4 border-t border-outline-variant flex flex-wrap items-center justify-between gap-3 text-xs text-on-surface-variant">

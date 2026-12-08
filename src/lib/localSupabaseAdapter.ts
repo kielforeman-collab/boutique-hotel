@@ -11,6 +11,7 @@ import {
   DIRECT_WEB_SOURCE_ID,
 } from "@/lib/types/pms";
 import { LOCAL_USERS } from "@/lib/localDevMode";
+import { DEFAULT_MESSAGE_TEMPLATES } from "@/lib/services/messagingUtils";
 
 interface LocalDbSchema {
   profiles: Array<Record<string, unknown>>;
@@ -37,6 +38,8 @@ interface LocalDbSchema {
   gift_voucher_redemptions: Array<Record<string, unknown>>;
   guest_profiles: Array<Record<string, unknown>>;
   booking_groups: Array<Record<string, unknown>>;
+  booking_messages: Array<Record<string, unknown>>;
+  message_templates: Array<Record<string, unknown>>;
 }
 
 type TableName = keyof LocalDbSchema;
@@ -389,6 +392,12 @@ function createInitialDb(): LocalDbSchema {
       },
     ],
     booking_groups: [],
+    booking_messages: [],
+    message_templates: DEFAULT_MESSAGE_TEMPLATES.map((t) => ({
+      ...t,
+      created_at: now,
+      updated_at: now,
+    })),
     channel_connections: [],
     channel_sync_logs: [],
     rate_rules: [
@@ -634,6 +643,11 @@ function readDb(): LocalDbSchema {
       gift_voucher_redemptions: parsed.gift_voucher_redemptions ?? [],
       guest_profiles: parsed.guest_profiles ?? [],
       booking_groups: parsed.booking_groups ?? [],
+      booking_messages: parsed.booking_messages ?? [],
+      message_templates:
+        parsed.message_templates && parsed.message_templates.length > 0
+          ? parsed.message_templates
+          : defaults.message_templates,
     };
   } catch {
     return createInitialDb();

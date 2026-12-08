@@ -16,7 +16,7 @@
 | **Phase 8** | Guest CRM & VIP Directory (`/admin/guests`) | Repeat Hospitality | Done | Unified repeat-guest profiles, lifetime spend, VIP tags, and stay preferences |
 | **Phase 9** | Multi-Suite / Adjoining Suite Group Cart | Revenue Expansion | Done | Single-transaction checkout for 2–4 suites or `room_connections` adjoining suites |
 | **Phase 10** | Multi-Language Storefront (`EN` / `FR` / `繁體中文`) | International Reach | Planned | Canadian bilingual French + Traditional Chinese heritage storefront experience |
-| **Phase 11** | In-App Guest ↔ Concierge Messaging & Scheduled Templates | Guest Communication | Planned | Threaded per-booking inbox with quick replies and automated T-24h / mid-stay / checkout messages |
+| **Phase 11** | In-App Guest ↔ Concierge Messaging & Scheduled Templates | Guest Communication | Done | Threaded per-booking inbox with quick replies and automated T-24h / mid-stay / checkout messages |
 | **Phase 12** | Digital Check-In Guidebook & Smart-Lock / Door Codes | Self Check-In | Planned | Time-gated arrival hub (24h before check-in) with door PIN, Wi-Fi tap-to-copy, and house manual |
 | **Phase 13** | Flexible Dates Search (`±1/±3/±7d`) & Monthly Rate Calendar | Search & Discovery | Planned | Captures flexible travelers with lowest-rate date suggestions and full-month availability pricing |
 | **Phase 14** | Multi-Currency Display (`CAD`/`USD`/`EUR`/`GBP`) & Saved Wishlists | Conversion | Planned | Live guest currency estimates (settling in CAD) + shareable saved suite shortlists |

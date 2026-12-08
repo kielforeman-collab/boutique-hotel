@@ -11,6 +11,10 @@
     {
       "path": "/api/bookings/pre-arrival-cron",
       "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/bookings/scheduled-messages-cron",
+      "schedule": "0 18 * * *"
     }
   ]
 }

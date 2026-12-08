@@ -13,6 +13,7 @@ import {
   Star,
   Eye,
   EyeOff,
+  MessageCircle,
   MessageSquareQuote,
   Bell,
   Send,
@@ -31,11 +32,16 @@ import {
   notifyWaitlistEntryNow,
   updateWaitlistEntryStatus,
 } from "@/lib/services/adminWaitlistAction";
+import AdminMessagesInbox from "@/components/admin/AdminMessagesInbox";
 import type { SuiteReviewRecord } from "@/lib/types/reviews";
 import type {
   WaitlistEntryRecord,
   WaitlistStatus,
 } from "@/lib/types/operations";
+import type {
+  BookingThreadSummary,
+  MessageTemplateRecord,
+} from "@/lib/services/messagingUtils";
 
 export interface GuestInquiryRow {
   id: string;
@@ -55,14 +61,24 @@ export default function AdminInquiriesClient({
   initialInquiries,
   initialReviews,
   initialWaitlist = [],
+  initialMessageThreads = [],
+  messageTemplates = [],
+  hotelName = "Pender & Silk",
+  checkinHour = 14,
+  checkoutHour = 12,
 }: {
   initialInquiries: GuestInquiryRow[];
   initialReviews: SuiteReviewRecord[];
   initialWaitlist?: WaitlistEntryRecord[];
+  initialMessageThreads?: BookingThreadSummary[];
+  messageTemplates?: MessageTemplateRecord[];
+  hotelName?: string;
+  checkinHour?: number;
+  checkoutHour?: number;
 }) {
-  const [section, setSection] = useState<"inquiries" | "reviews" | "waitlist">(
-    "inquiries"
-  );
+  const [section, setSection] = useState<
+    "messages" | "inquiries" | "reviews" | "waitlist"
+  >(initialMessageThreads.some((t) => t.unreadGuestCount > 0) ? "messages" : "inquiries");
   const [inquiries, setInquiries] =
     useState<GuestInquiryRow[]>(initialInquiries);
   const [reviews, setReviews] = useState<SuiteReviewRecord[]>(initialReviews);
@@ -83,6 +99,10 @@ export default function AdminInquiriesClient({
   const activeWaitlistCount = waitlist.filter(
     (w) => w.status === "active"
   ).length;
+  const unreadMessagesCount = initialMessageThreads.reduce(
+    (sum, t) => sum + t.unreadGuestCount,
+    0
+  );
 
   const handleStatus = (
     id: string,
@@ -223,6 +243,23 @@ export default function AdminInquiriesClient({
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={() => setSection("messages")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full font-body text-label-lg transition-colors ${
+              section === "messages"
+                ? "bg-primary text-on-primary"
+                : "bg-surface-container-lowest border border-outline-variant text-on-surface-variant hover:text-primary"
+            }`}
+          >
+            <MessageCircle className="h-4 w-4" />
+            Guest Messages ({initialMessageThreads.length})
+            {unreadMessagesCount > 0 && (
+              <span className="ml-0.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-secondary text-on-secondary px-1.5 text-[10px] font-bold">
+                {unreadMessagesCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setSection("inquiries")}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-full font-body text-label-lg transition-colors ${
               section === "inquiries"
@@ -259,6 +296,16 @@ export default function AdminInquiriesClient({
           </button>
         </div>
       </div>
+
+      {section === "messages" && (
+        <AdminMessagesInbox
+          initialThreads={initialMessageThreads}
+          templates={messageTemplates}
+          hotelName={hotelName}
+          checkinHour={checkinHour}
+          checkoutHour={checkoutHour}
+        />
+      )}
 
       {section === "inquiries" && (
         <div className="space-y-5">
