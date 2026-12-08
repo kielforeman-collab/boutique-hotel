@@ -33,12 +33,14 @@ interface NavbarClientProps {
   user: NavbarUser | null;
   isAdmin: boolean;
   hotelName?: string;
+  brandSubtitle?: string;
 }
 
 export default function NavbarClient({
   user,
   isAdmin,
   hotelName = "Pender & Silk",
+  brandSubtitle = "East Pender · Vancouver",
 }: NavbarClientProps) {
   const pathname = usePathname();
   const isAdminRoute = pathname.startsWith("/admin");
@@ -59,9 +61,11 @@ export default function NavbarClient({
             <span className="font-headline text-headline-md tracking-tight text-primary leading-none">
               {hotelName}
             </span>
-            <span className="font-label text-[10px] uppercase tracking-[0.18em] text-secondary mt-1">
-              {isAdminRoute ? "Operations PMS" : "East Pender · Vancouver"}
-            </span>
+            {(isAdminRoute || brandSubtitle.trim().length > 0) && (
+              <span className="font-label text-[10px] uppercase tracking-[0.18em] text-secondary mt-1">
+                {isAdminRoute ? "Operations PMS" : brandSubtitle}
+              </span>
+            )}
           </Link>
 
           {/* --- PRIMARY NAVIGATION --- */}

@@ -47,6 +47,10 @@ function normalizeSettingsRow(row: Record<string, unknown> | null): PublicHotelS
       typeof row.hotel_name === "string" && row.hotel_name.trim().length > 0
         ? row.hotel_name
         : DEFAULT_HOTEL_SETTINGS.hotel_name,
+    brand_subtitle:
+      typeof row.brand_subtitle === "string"
+        ? row.brand_subtitle
+        : DEFAULT_HOTEL_SETTINGS.brand_subtitle,
     hotel_tagline:
       typeof row.hotel_tagline === "string" && row.hotel_tagline.trim().length > 0
         ? row.hotel_tagline

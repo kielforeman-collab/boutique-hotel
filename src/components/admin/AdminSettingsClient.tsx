@@ -1084,8 +1084,26 @@ export default function AdminSettingsClient({
                 onChange={(e) =>
                   setSettings((p) => ({ ...p, hotel_name: e.target.value }))
                 }
-                placeholder="LuxeStay"
+                placeholder="Keefer Suites"
                 className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">
+                Navbar Brand Subtitle
+              </label>
+              <input
+                type="text"
+                value={settings.brand_subtitle}
+                onChange={(e) =>
+                  setSettings((p) => ({
+                    ...p,
+                    brand_subtitle: e.target.value,
+                  }))
+                }
+                placeholder="East Pender · Vancouver (leave blank to hide)"
+                className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium outline-none focus:ring-2 focus:ring-amber-500"
               />
             </div>
 

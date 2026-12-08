@@ -75,8 +75,14 @@ export default async function Navbar() {
     resolveNavbarSession(),
   ]);
   const hotelName = settings.hotel_name || "Pender & Silk";
+  const brandSubtitle = settings.brand_subtitle;
 
   return (
-    <NavbarClient user={safeUser} isAdmin={isAdmin} hotelName={hotelName} />
+    <NavbarClient
+      user={safeUser}
+      isAdmin={isAdmin}
+      hotelName={hotelName}
+      brandSubtitle={brandSubtitle}
+    />
   );
 }

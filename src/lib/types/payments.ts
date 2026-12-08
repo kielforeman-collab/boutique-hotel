@@ -27,6 +27,7 @@ export interface SecretHints {
 
 export interface PublicHotelSettings {
   hotel_name: string;
+  brand_subtitle: string;
   hotel_tagline: string;
   contact_phone: string;
   contact_email: string;
@@ -165,6 +166,7 @@ export const DEFAULT_TAX_AND_FEE_ITEMS: TaxAndFeeItem[] = [
 
 export const DEFAULT_HOTEL_SETTINGS: PublicHotelSettings = {
   hotel_name: "Pender & Silk",
+  brand_subtitle: "East Pender · Vancouver",
   hotel_tagline:
     "A 28-suite heritage sanctuary along East Pender Street in Vancouver’s historic Chinatown.",
   contact_phone: "+1 604 555 0142",
@@ -306,6 +308,7 @@ const OptionalHttpsUrlSchema = z
 
 export const AdminSettingsUpdateSchema = z.object({
   hotel_name: z.string().trim().min(1).max(80),
+  brand_subtitle: z.string().trim().max(80).optional().default(""),
   hotel_tagline: z.string().trim().min(1).max(300),
   contact_phone: z.string().trim().max(40),
   contact_email: z.string().trim().max(120),
