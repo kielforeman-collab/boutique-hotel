@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import {
   computePaymentRefundable,
   mapSquareRefundStatus,
+  planGroupDashboardRefund,
   resolveCancelFailureRecovery,
   resolveChargeIdempotency,
   resolveLedgerPaymentStatus,
   resolveRefundPaymentStatus,
+  resolveVoucherDisputeAction,
+  resolveVoucherPurchaseIdempotency,
+  verifySquarePaymentAmount,
 } from "../paymentUtils.ts";
 
 describe("resolveChargeIdempotency (audit A4/B5)", () => {
@@ -264,6 +268,223 @@ describe("resolveCancelFailureRecovery (audit B2)", () => {
     assert.equal(
       resolveCancelFailureRecovery(25_000),
       "needs-admin-recovery"
+    );
+  });
+});
+
+describe("verifySquarePaymentAmount (audit #2 A2)", () => {
+  it("accepts exact amount and currency (bigint from Square SDK)", () => {
+    assert.deepEqual(
+      verifySquarePaymentAmount({
+        amountMoney: { amount: BigInt(25000), currency: "CAD" },
+        expectedAmountCents: 25000,
+        expectedCurrency: "CAD",
+      }),
+      { ok: true }
+    );
+  });
+
+  it("rejects a replayed small payment claimed as a large voucher", () => {
+    assert.deepEqual(
+      verifySquarePaymentAmount({
+        amountMoney: { amount: BigInt(2500), currency: "CAD" },
+        expectedAmountCents: 500000,
+        expectedCurrency: "CAD",
+      }),
+      { ok: false, reason: "amount-mismatch" }
+    );
+  });
+
+  it("rejects currency mismatch case-insensitively", () => {
+    assert.deepEqual(
+      verifySquarePaymentAmount({
+        amountMoney: { amount: 25000, currency: "usd" },
+        expectedAmountCents: 25000,
+        expectedCurrency: "CAD",
+      }),
+      { ok: false, reason: "currency-mismatch" }
+    );
+    assert.deepEqual(
+      verifySquarePaymentAmount({
+        amountMoney: { amount: 25000, currency: "cad" },
+        expectedAmountCents: 25000,
+        expectedCurrency: "CAD",
+      }),
+      { ok: true }
+    );
+  });
+
+  it("rejects missing amountMoney", () => {
+    assert.deepEqual(
+      verifySquarePaymentAmount({
+        amountMoney: null,
+        expectedAmountCents: 25000,
+        expectedCurrency: "CAD",
+      }),
+      { ok: false, reason: "missing" }
+    );
+    assert.deepEqual(
+      verifySquarePaymentAmount({
+        amountMoney: { currency: "CAD" },
+        expectedAmountCents: 25000,
+        expectedCurrency: "CAD",
+      }),
+      { ok: false, reason: "missing" }
+    );
+  });
+});
+
+describe("resolveVoucherPurchaseIdempotency (audit #2 A2)", () => {
+  it("proceeds when the idempotency key is new", () => {
+    assert.deepEqual(
+      resolveVoucherPurchaseIdempotency({
+        existing: null,
+        requesterEmail: "buyer@example.ca",
+      }),
+      { kind: "proceed" }
+    );
+  });
+
+  it("rejects replay by a different purchaser email", () => {
+    assert.deepEqual(
+      resolveVoucherPurchaseIdempotency({
+        existing: { status: "active", purchaser_email: "buyer@example.ca" },
+        requesterEmail: "attacker@example.ca",
+      }),
+      { kind: "reject-foreign" }
+    );
+  });
+
+  it("replays an issued voucher only for the purchaser", () => {
+    assert.deepEqual(
+      resolveVoucherPurchaseIdempotency({
+        existing: { status: "active", purchaser_email: "Buyer@Example.ca" },
+        requesterEmail: "buyer@example.ca",
+      }),
+      { kind: "replay-issued" }
+    );
+  });
+
+  it("resumes a pending purchase for the purchaser", () => {
+    assert.deepEqual(
+      resolveVoucherPurchaseIdempotency({
+        existing: { status: "pending", purchaser_email: "buyer@example.ca" },
+        requesterEmail: "buyer@example.ca",
+      }),
+      { kind: "resume-pending" }
+    );
+  });
+
+  it("rejects replay of a voided voucher", () => {
+    assert.deepEqual(
+      resolveVoucherPurchaseIdempotency({
+        existing: { status: "void", purchaser_email: "buyer@example.ca" },
+        requesterEmail: "buyer@example.ca",
+      }),
+      { kind: "reject-void" }
+    );
+  });
+});
+
+describe("resolveVoucherDisputeAction (audit #2 A3)", () => {
+  it("voids an unspent voucher without flagging", () => {
+    assert.deepEqual(
+      resolveVoucherDisputeAction({
+        status: "active",
+        initialAmountCents: 25000,
+        remainingAmountCents: 25000,
+      }),
+      { kind: "void", redeemedCents: 0 }
+    );
+  });
+
+  it("voids and flags a partially redeemed voucher", () => {
+    assert.deepEqual(
+      resolveVoucherDisputeAction({
+        status: "active",
+        initialAmountCents: 25000,
+        remainingAmountCents: 10000,
+      }),
+      { kind: "void-and-flag", redeemedCents: 15000 }
+    );
+  });
+
+  it("voids and flags a fully redeemed voucher", () => {
+    assert.deepEqual(
+      resolveVoucherDisputeAction({
+        status: "redeemed",
+        initialAmountCents: 25000,
+        remainingAmountCents: 0,
+      }),
+      { kind: "void-and-flag", redeemedCents: 25000 }
+    );
+  });
+
+  it("leaves an already-void voucher alone", () => {
+    assert.deepEqual(
+      resolveVoucherDisputeAction({
+        status: "void",
+        initialAmountCents: 25000,
+        remainingAmountCents: 0,
+      }),
+      { kind: "already-void", redeemedCents: 25000 }
+    );
+  });
+});
+
+describe("planGroupDashboardRefund (audit #2 F1 group webhook)", () => {
+  const groupRows = [
+    { id: "pay-1", booking_id: "booking-1", amount_cents: 30000, refunded_cents: 0 },
+    { id: "pay-2", booking_id: "booking-2", amount_cents: 10000, refunded_cents: 0 },
+  ];
+
+  it("allocates a full group refund across every suite", () => {
+    assert.deepEqual(
+      planGroupDashboardRefund({ ledgerRows: groupRows, refundCents: 40000 }),
+      [
+        { bookingPaymentId: "pay-1", bookingId: "booking-1", amountCents: 30000 },
+        { bookingPaymentId: "pay-2", bookingId: "booking-2", amountCents: 10000 },
+      ]
+    );
+  });
+
+  it("allocates a partial refund proportionally, penny-exact", () => {
+    const legs = planGroupDashboardRefund({
+      ledgerRows: groupRows,
+      refundCents: 10001,
+    });
+    assert.equal(
+      legs.reduce((sum, l) => sum + l.amountCents, 0),
+      10001
+    );
+    assert.deepEqual(
+      legs.map((l) => l.amountCents),
+      [7501, 2500]
+    );
+  });
+
+  it("respects already-refunded balances per row", () => {
+    const legs = planGroupDashboardRefund({
+      ledgerRows: [
+        { id: "pay-1", booking_id: "booking-1", amount_cents: 30000, refunded_cents: 30000 },
+        { id: "pay-2", booking_id: "booking-2", amount_cents: 10000, refunded_cents: 0 },
+      ],
+      refundCents: 5000,
+    });
+    assert.deepEqual(legs, [
+      { bookingPaymentId: "pay-2", bookingId: "booking-2", amountCents: 5000 },
+    ]);
+  });
+
+  it("single-booking refund is one leg for the full amount", () => {
+    assert.deepEqual(
+      planGroupDashboardRefund({
+        ledgerRows: [
+          { id: "pay-1", booking_id: "booking-1", amount_cents: 30000, refunded_cents: 0 },
+        ],
+        refundCents: 12345,
+      }),
+      [{ bookingPaymentId: "pay-1", bookingId: "booking-1", amountCents: 12345 }]
     );
   });
 });

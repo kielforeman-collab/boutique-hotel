@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 
+export { allocateGroupPaymentCents } from "./paymentUtils.ts";
+export type { GroupAllocationInput, GroupAllocationResult } from "./paymentUtils.ts";
 export const MAX_GROUP_SUITES = 4;
 
 const GROUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -16,75 +18,6 @@ export function generateGroupCode(): string {
   return `GRP-PS-${suffix}`;
 }
 
-export interface GroupAllocationInput {
-  id: string;
-  dueCents: number;
-}
-
-export interface GroupAllocationResult {
-  id: string;
-  allocatedCents: number;
-}
-
-/**
- * Allocates `totalPaidCents` proportionally across suites using the
- * largest-remainder (Hamilton) method so SUM(allocatedCents) === totalPaidCents
- * with zero penny drift.
- */
-export function allocateGroupPaymentCents(
-  items: GroupAllocationInput[],
-  totalPaidCents: number
-): GroupAllocationResult[] {
-  if (items.length === 0) return [];
-  const safeTotalPaid = Math.max(0, Math.round(totalPaidCents));
-  const totalDue = items.reduce(
-    (sum, item) => sum + Math.max(0, Math.round(item.dueCents)),
-    0
-  );
-
-  if (safeTotalPaid === 0 || totalDue === 0) {
-    return items.map((item) => ({ id: item.id, allocatedCents: 0 }));
-  }
-
-  // Exact match fast-path
-  if (safeTotalPaid === totalDue) {
-    return items.map((item) => ({
-      id: item.id,
-      allocatedCents: Math.max(0, Math.round(item.dueCents)),
-    }));
-  }
-
-  const shares = items.map((item, index) => {
-    const due = Math.max(0, Math.round(item.dueCents));
-    const exact = (safeTotalPaid * due) / totalDue;
-    const floored = Math.floor(exact);
-    return {
-      id: item.id,
-      index,
-      floored,
-      remainder: exact - floored,
-    };
-  });
-
-  const sumFloored = shares.reduce((sum, s) => sum + s.floored, 0);
-  let remainingPennies = safeTotalPaid - sumFloored;
-
-  // Distribute leftover pennies to suites with the largest fractional remainders
-  const sortedByRemainder = [...shares].sort((a, b) => {
-    if (b.remainder !== a.remainder) return b.remainder - a.remainder;
-    return a.index - b.index;
-  });
-
-  for (let i = 0; i < sortedByRemainder.length && remainingPennies > 0; i += 1) {
-    sortedByRemainder[i].floored += 1;
-    remainingPennies -= 1;
-  }
-
-  return shares.map((s) => ({
-    id: s.id,
-    allocatedCents: s.floored,
-  }));
-}
 
 /**
  * Validates and deduplicates room IDs for a group reservation (2..MAX_GROUP_SUITES).

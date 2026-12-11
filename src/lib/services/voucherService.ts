@@ -46,6 +46,11 @@ function normalizeVoucherRow(raw: Record<string, unknown>): GiftVoucherRecord {
     square_payment_id: raw.square_payment_id
       ? String(raw.square_payment_id)
       : null,
+    idempotency_key: raw.idempotency_key ? String(raw.idempotency_key) : null,
+    dispute_flagged_at: raw.dispute_flagged_at
+      ? String(raw.dispute_flagged_at)
+      : null,
+    dispute_note: String(raw.dispute_note ?? ""),
     status: (raw.status === "pending" ||
     raw.status === "redeemed" ||
     raw.status === "void"
@@ -296,10 +301,233 @@ export async function restoreVoucherPaymentsForBooking(params: {
   return restoredCents;
 }
 
+interface GiftVoucherInsertParams {
+  amountCents: number;
+  currency: string;
+  purchaserName: string;
+  purchaserEmail: string;
+  recipientName: string;
+  recipientEmail: string;
+  personalMessage?: string;
+  squarePaymentId?: string | null;
+  idempotencyKey?: string | null;
+  status: GiftVoucherStatus;
+}
+
+/**
+ * Inserts a gift voucher row with a collision-free GIFT-PS-XXXXXX code.
+ * On a unique violation, returns the pre-existing row when it matches the
+ * idempotency key or Square payment id (concurrent duplicate purchase),
+ * otherwise retries with a fresh code.
+ */
+async function insertGiftVoucherRow(
+  params: GiftVoucherInsertParams
+): Promise<{ voucher: GiftVoucherRecord; alreadyExisted: boolean }> {
+  const admin = createAdminClient();
+  const now = new Date().toISOString();
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const code = generateGiftVoucherCode();
+    const { data, error } = await admin
+      .from("gift_vouchers")
+      .insert({
+        code,
+        initial_amount_cents: params.amountCents,
+        remaining_amount_cents: params.amountCents,
+        currency: params.currency,
+        purchaser_name: params.purchaserName,
+        purchaser_email: params.purchaserEmail.trim().toLowerCase(),
+        recipient_name: params.recipientName,
+        recipient_email: params.recipientEmail.trim().toLowerCase(),
+        personal_message: params.personalMessage ?? "",
+        square_payment_id: params.squarePaymentId ?? null,
+        idempotency_key: params.idempotencyKey ?? null,
+        dispute_flagged_at: null,
+        dispute_note: "",
+        status: params.status,
+        created_at: now,
+        updated_at: now,
+      })
+      .select("*")
+      .single();
+
+    if (!error && data) {
+      return {
+        voucher: normalizeVoucherRow(data as Record<string, unknown>),
+        alreadyExisted: false,
+      };
+    }
+    if (error?.code === "23505") {
+      const existing =
+        (params.idempotencyKey
+          ? await lookupGiftVoucherByIdempotencyKey(params.idempotencyKey)
+          : null) ??
+        (params.squarePaymentId
+          ? await lookupGiftVoucherBySquarePaymentId(params.squarePaymentId)
+          : null);
+      if (existing) {
+        return { voucher: existing, alreadyExisted: true };
+      }
+      continue;
+    }
+    throw new Error(error?.message || "Failed to create gift voucher.");
+  }
+
+  throw new Error("Could not generate a unique gift voucher code.");
+}
+
+async function deliverGiftVoucherEmail(
+  voucher: GiftVoucherRecord
+): Promise<string> {
+  const settings = await getPublicHotelSettings();
+  const origin = resolveBaseOrigin(
+    settings.square_environment === "production"
+      ? settings.square_production_webhook_url
+      : settings.square_sandbox_webhook_url
+  );
+  const rendered = buildGiftVoucherEmail({
+    hotelName: settings.hotel_name,
+    hotelAddress: settings.contact_address,
+    hotelPhone: settings.contact_phone,
+    hotelEmail: settings.contact_email,
+    code: voucher.code,
+    amountCents: voucher.initial_amount_cents,
+    currency: voucher.currency,
+    purchaserName: voucher.purchaser_name,
+    recipientName: voucher.recipient_name,
+    personalMessage: voucher.personal_message,
+    roomsUrl: `${origin}/rooms`,
+  });
+
+  const res = await dispatchTransactionalEmail({
+    template: "gift_voucher",
+    recipientEmail: voucher.recipient_email,
+    subject: rendered.subject,
+    html: rendered.html,
+    text: rendered.text,
+  });
+  return res.status;
+}
+
+export async function lookupGiftVoucherByIdempotencyKey(
+  idempotencyKey: string
+): Promise<GiftVoucherRecord | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("gift_vouchers")
+    .select("*")
+    .eq("idempotency_key", idempotencyKey)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return normalizeVoucherRow(data as Record<string, unknown>);
+}
+
+export async function lookupGiftVoucherBySquarePaymentId(
+  squarePaymentId: string
+): Promise<GiftVoucherRecord | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("gift_vouchers")
+    .select("*")
+    .eq("square_payment_id", squarePaymentId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return normalizeVoucherRow(data as Record<string, unknown>);
+}
+
+/**
+ * Inserts the 'pending' voucher row BEFORE Square capture (audit #2 A2),
+ * keyed by the purchase idempotency key. A crash after capture leaves a
+ * resumable pending row instead of an orphaned payment; the unique
+ * idempotency index makes concurrent duplicates converge on one row.
+ */
+export async function createPendingGiftVoucher(params: {
+  amountCents: number;
+  currency: string;
+  purchaserName: string;
+  purchaserEmail: string;
+  recipientName: string;
+  recipientEmail: string;
+  personalMessage?: string;
+  idempotencyKey: string;
+}): Promise<GiftVoucherRecord> {
+  const { voucher } = await insertGiftVoucherRow({
+    ...params,
+    squarePaymentId: null,
+    status: "pending",
+  });
+  return voucher;
+}
+
+/**
+ * Transitions a pending voucher to active after verified Square capture
+ * and delivers the gift email. The status-guarded update is the claim:
+ * only the caller that flips pending -> active sends the email, so
+ * concurrent retries cannot double-deliver.
+ */
+export async function activateAndDeliverGiftVoucher(params: {
+  voucherId: string;
+  squarePaymentId: string | null;
+  sendEmail?: boolean;
+}): Promise<{ voucher: GiftVoucherRecord; emailStatus?: string }> {
+  const admin = createAdminClient();
+  const now = new Date().toISOString();
+
+  const { data: updated, error } = await admin
+    .from("gift_vouchers")
+    .update({
+      status: "active",
+      square_payment_id: params.squarePaymentId,
+      updated_at: now,
+    })
+    .eq("id", params.voucherId)
+    .eq("status", "pending")
+    .select("*");
+
+  if (error) {
+    throw new Error(error.message || "Failed to activate gift voucher.");
+  }
+
+  const transitioned = Array.isArray(updated) && updated.length > 0;
+  const voucher = transitioned
+    ? normalizeVoucherRow(updated[0] as Record<string, unknown>)
+    : await lookupGiftVoucherById(params.voucherId);
+
+  if (!voucher) {
+    throw new Error("Gift voucher disappeared during activation.");
+  }
+  if (!transitioned) {
+    return { voucher, emailStatus: "already_issued" };
+  }
+
+  const emailStatus =
+    params.sendEmail === false
+      ? undefined
+      : await deliverGiftVoucherEmail(voucher);
+  return { voucher, emailStatus };
+}
+
+async function lookupGiftVoucherById(
+  voucherId: string
+): Promise<GiftVoucherRecord | null> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("gift_vouchers")
+    .select("*")
+    .eq("id", voucherId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return normalizeVoucherRow(data as Record<string, unknown>);
+}
+
 /**
  * Creates a new active gift voucher with a collision-free GIFT-PS-XXXXXX code
  * and dispatches the branded gift certificate email to the recipient.
  * Idempotent on squarePaymentId so payment retries never mint duplicate vouchers.
+ * (Admin-issued vouchers; online purchase uses pending -> activate above.)
  */
 export async function createAndDeliverGiftVoucher(params: {
   amountCents: number;
@@ -312,109 +540,38 @@ export async function createAndDeliverGiftVoucher(params: {
   squarePaymentId?: string | null;
   sendEmail?: boolean;
 }): Promise<{ voucher: GiftVoucherRecord; emailStatus?: string }> {
-  const admin = createAdminClient();
   const settings = await getPublicHotelSettings();
   const currency = (params.currency || settings.currency || "CAD").toUpperCase();
-  const now = new Date().toISOString();
 
   // Idempotency guard: if a voucher was already minted for this Square payment, return it.
   if (params.squarePaymentId) {
-    const { data: existing } = await admin
-      .from("gift_vouchers")
-      .select("*")
-      .eq("square_payment_id", params.squarePaymentId)
-      .maybeSingle();
-    if (existing) {
-      return {
-        voucher: normalizeVoucherRow(existing as Record<string, unknown>),
-        emailStatus: "already_issued",
-      };
-    }
-  }
-
-  let created: Record<string, unknown> | null = null;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const code = generateGiftVoucherCode();
-    const { data, error } = await admin
-      .from("gift_vouchers")
-      .insert({
-        code,
-        initial_amount_cents: params.amountCents,
-        remaining_amount_cents: params.amountCents,
-        currency,
-        purchaser_name: params.purchaserName,
-        purchaser_email: params.purchaserEmail.trim().toLowerCase(),
-        recipient_name: params.recipientName,
-        recipient_email: params.recipientEmail.trim().toLowerCase(),
-        personal_message: params.personalMessage ?? "",
-        square_payment_id: params.squarePaymentId ?? null,
-        status: "active",
-        created_at: now,
-        updated_at: now,
-      })
-      .select("*")
-      .single();
-
-    if (!error && data) {
-      created = data as Record<string, unknown>;
-      break;
-    }
-    if (error?.code === "23505") {
-      // Unique violation could be either a code collision or a concurrent square_payment_id insert
-      if (params.squarePaymentId) {
-        const { data: existing } = await admin
-          .from("gift_vouchers")
-          .select("*")
-          .eq("square_payment_id", params.squarePaymentId)
-          .maybeSingle();
-        if (existing) {
-          return {
-            voucher: normalizeVoucherRow(existing as Record<string, unknown>),
-            emailStatus: "already_issued",
-          };
-        }
-      }
-      continue;
-    }
-    throw new Error(error?.message || "Failed to create gift voucher.");
-  }
-
-  if (!created) {
-    throw new Error("Could not generate a unique gift voucher code.");
-  }
-
-  const voucher = normalizeVoucherRow(created);
-  let emailStatus: string | undefined;
-
-  if (params.sendEmail !== false) {
-    const origin = resolveBaseOrigin(
-      settings.square_environment === "production"
-        ? settings.square_production_webhook_url
-        : settings.square_sandbox_webhook_url
+    const existing = await lookupGiftVoucherBySquarePaymentId(
+      params.squarePaymentId
     );
-    const rendered = buildGiftVoucherEmail({
-      hotelName: settings.hotel_name,
-      hotelAddress: settings.contact_address,
-      hotelPhone: settings.contact_phone,
-      hotelEmail: settings.contact_email,
-      code: voucher.code,
-      amountCents: voucher.initial_amount_cents,
-      currency: voucher.currency,
-      purchaserName: voucher.purchaser_name,
-      recipientName: voucher.recipient_name,
-      personalMessage: voucher.personal_message,
-      roomsUrl: `${origin}/rooms`,
-    });
-
-    const res = await dispatchTransactionalEmail({
-      template: "gift_voucher",
-      recipientEmail: voucher.recipient_email,
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
-    });
-    emailStatus = res.status;
+    if (existing) {
+      return { voucher: existing, emailStatus: "already_issued" };
+    }
   }
 
+  const { voucher, alreadyExisted } = await insertGiftVoucherRow({
+    amountCents: params.amountCents,
+    currency,
+    purchaserName: params.purchaserName,
+    purchaserEmail: params.purchaserEmail,
+    recipientName: params.recipientName,
+    recipientEmail: params.recipientEmail,
+    personalMessage: params.personalMessage,
+    squarePaymentId: params.squarePaymentId ?? null,
+    status: "active",
+  });
+
+  if (alreadyExisted) {
+    return { voucher, emailStatus: "already_issued" };
+  }
+
+  const emailStatus =
+    params.sendEmail === false
+      ? undefined
+      : await deliverGiftVoucherEmail(voucher);
   return { voucher, emailStatus };
 }
