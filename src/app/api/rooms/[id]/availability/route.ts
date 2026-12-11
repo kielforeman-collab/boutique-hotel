@@ -87,6 +87,7 @@ export async function GET(
       nightlyRates: [],
       appliedRateRules: [],
       accommodationGrossCents: pricing.totalCents,
+      adjustedGrossCents: pricing.totalCents,
       ratePlan,
       ratePlanLabel: RATE_PLAN_CATALOG[ratePlan].label,
       ratePlanAdjustmentCents: 0,

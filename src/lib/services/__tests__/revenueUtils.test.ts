@@ -1,7 +1,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  allocateFixedPromoDiscountCents,
   calculateDynamicStayPricing,
+  calculateGroupStayPricing,
   computeDynamicNightlyRates,
   evaluatePromoCode,
 } from "../revenueUtils.ts";
@@ -176,5 +178,132 @@ describe("revenueUtils", () => {
     );
     assert.equal(staySum, pricing.totalCents);
     assert.equal(chargeSum, pricing.chargeNowCents);
+  });
+
+  // Audit #2 B3 (D1): fixed-amount promo applies once per group order.
+  describe("B3 group fixed-amount promo allocation", () => {
+    const fixedPromo: PromoCodeRecord = {
+      id: "p-fixed",
+      code: "PENDER50",
+      description: "CA$50 off",
+      discount_type: "fixed_cents",
+      discount_value: 5000,
+      min_nights: 2,
+      valid_from: null,
+      valid_to: null,
+      max_uses: 100,
+      times_used: 0,
+      is_active: true,
+    };
+
+    const suiteParams = (roomId: string, baseNightlyDollars: number) => ({
+      baseNightlyDollars,
+      roomId,
+      checkIn: "2026-12-14", // Mon, no weekend rules in play below
+      nights: 2,
+      paymentPlan: "full" as const,
+      settings: DEFAULT_HOTEL_SETTINGS,
+      rateRules: [],
+      inputPromoCode: "PENDER50",
+      promoRecord: fixedPromo,
+    });
+
+    it("B3 allocates proportionally and penny-exact", () => {
+      assert.deepEqual(
+        allocateFixedPromoDiscountCents({
+          discountValueCents: 5000,
+          suiteAdjustedGrossCents: [60000, 40000],
+        }),
+        [3000, 2000]
+      );
+      const uneven = allocateFixedPromoDiscountCents({
+        discountValueCents: 5000,
+        suiteAdjustedGrossCents: [33333, 33333, 33334],
+      });
+      assert.equal(uneven.reduce((a, b) => a + b, 0), 5000);
+      for (const share of uneven) {
+        assert.ok(Math.abs(share - 5000 / 3) <= 1);
+      }
+    });
+
+    it("B3 caps at each suite's gross minus the nightly floor", () => {
+      // Discount larger than the whole group can absorb.
+      assert.deepEqual(
+        allocateFixedPromoDiscountCents({
+          discountValueCents: 999999,
+          suiteAdjustedGrossCents: [20000, 20000],
+        }),
+        [19000, 19000]
+      );
+      // Skewed group: small suite clamps at its cap, remainder moves over.
+      assert.deepEqual(
+        allocateFixedPromoDiscountCents({
+          discountValueCents: 29000,
+          suiteAdjustedGrossCents: [11000, 20000],
+        }),
+        [10000, 19000]
+      );
+    });
+
+    it("B3 fixed promo discounts the group once, not per suite", () => {
+      const results = calculateGroupStayPricing([
+        suiteParams("room-1", 300),
+        suiteParams("room-2", 300),
+        suiteParams("room-3", 300),
+      ]);
+      const totalDiscount = results.reduce(
+        (sum, r) => sum + r.dynamic.discountCents,
+        0
+      );
+      // Once per order: CA$50 total. Pre-F4 this was 3 x 5000 = 15000.
+      assert.equal(totalDiscount, 5000);
+      for (const r of results) {
+        assert.equal(r.dynamic.promoCode, "PENDER50");
+        assert.ok(r.dynamic.discountCents > 0);
+        assert.equal(
+          r.pricing.totalCents,
+          r.dynamic.adjustedGrossCents - r.dynamic.discountCents
+        );
+      }
+    });
+
+    it("B3 percentage promo still applies per suite (same group total)", () => {
+      const percentPromo: PromoCodeRecord = {
+        ...fixedPromo,
+        id: "p-pct",
+        code: "DIRECT10",
+        discount_type: "percent",
+        discount_value: 10,
+        min_nights: 1,
+      };
+      const results = calculateGroupStayPricing(
+        ["room-1", "room-2", "room-3"].map((roomId) => ({
+          ...suiteParams(roomId, 300),
+          inputPromoCode: "DIRECT10",
+          promoRecord: percentPromo,
+        }))
+      );
+      const groupGross = results.reduce(
+        (sum, r) => sum + r.dynamic.adjustedGrossCents,
+        0
+      );
+      const totalDiscount = results.reduce(
+        (sum, r) => sum + r.dynamic.discountCents,
+        0
+      );
+      assert.equal(groupGross, 3 * 60000);
+      assert.equal(totalDiscount, 18000); // 10% of group gross
+    });
+
+    it("B3 invalid fixed promo prices suites undiscounted with the error", () => {
+      const results = calculateGroupStayPricing([
+        { ...suiteParams("room-1", 300), nights: 1 },
+        { ...suiteParams("room-2", 300), nights: 1 },
+      ]);
+      for (const r of results) {
+        assert.equal(r.dynamic.discountCents, 0);
+        assert.match(r.dynamic.promoError ?? "", /minimum stay/);
+      }
+    });
   });
 });

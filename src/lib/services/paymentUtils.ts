@@ -573,3 +573,53 @@ export function shouldRotateIdempotencyKey(params: {
   }
   return params.status === 400 || params.status === 402;
 }
+
+// ---------------------------------------------------------------------------
+// Promo slot claim/release (audit #2 B3 + Dec 7 B4 residual)
+// ---------------------------------------------------------------------------
+
+export type PromoClaimOutcome =
+  | { kind: "claimed" }
+  | { kind: "cap-reached" }
+  | { kind: "local-fallback" }
+  | { kind: "error" };
+
+/**
+ * Decides what a promo-slot claim attempt means. The atomic
+ * increment_promo_code_usage RPC returns true when a slot was claimed and
+ * false when the cap is exhausted. An RPC error in production fails closed
+ * ("error" — caller aborts before capture, no discount given away, no slot
+ * burned); only Local Dev Mode may fall back to read-modify-write.
+ */
+export function resolvePromoClaimOutcome(params: {
+  rpcData: unknown;
+  rpcError: unknown;
+  isLocalDevMode: boolean;
+}): PromoClaimOutcome {
+  if (!params.rpcError) {
+    return params.rpcData === true
+      ? { kind: "claimed" }
+      : { kind: "cap-reached" };
+  }
+  return params.isLocalDevMode ? { kind: "local-fallback" } : { kind: "error" };
+}
+
+export type PromoClaimReleaseDecision =
+  | "release"
+  | "keep-claimed"
+  | "nothing-claimed";
+
+/**
+ * Decides whether a claimed promo slot goes back after a charge attempt.
+ * Success keeps the claim (the discounted stay stands). Failure before
+ * capture or after a compensating refund releases it. A captured payment
+ * parked in needs_recovery keeps the claim — the stay may still be
+ * recovered, and releasing would let the slot be spent twice.
+ */
+export function resolvePromoClaimRelease(params: {
+  claimed: boolean;
+  outcome: "succeeded" | "failed" | "needs-recovery";
+}): PromoClaimReleaseDecision {
+  if (!params.claimed) return "nothing-claimed";
+  return params.outcome === "failed" ? "release" : "keep-claimed";
+}

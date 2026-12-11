@@ -1262,6 +1262,41 @@ export function createLocalSupabaseAdapter(options?: {
         if (affected > 0) writeDb(db);
         return { data: affected, error: null };
       }
+      if (fnName === "increment_promo_code_usage") {
+        // Audit #2 B3: mirror the atomic claim — only counts when active
+        // and under max_uses; boolean tells the caller if it claimed.
+        const db = readDb();
+        const code = String(args.p_code ?? "").trim().toUpperCase();
+        const promo = db.promo_codes.find(
+          (p) => String(p.code ?? "").trim().toUpperCase() === code
+        );
+        if (!promo || promo.is_active !== true) {
+          return { data: false, error: null };
+        }
+        const timesUsed = Math.max(0, Number(promo.times_used ?? 0) || 0);
+        if (
+          promo.max_uses !== null &&
+          promo.max_uses !== undefined &&
+          timesUsed >= Number(promo.max_uses)
+        ) {
+          return { data: false, error: null };
+        }
+        promo.times_used = timesUsed + 1;
+        writeDb(db);
+        return { data: true, error: null };
+      }
+      if (fnName === "decrement_promo_code_usage") {
+        // Audit #2 B3: release a claimed slot, floored at 0.
+        const db = readDb();
+        const promoId = String(args.p_promo_id ?? "");
+        const promo = db.promo_codes.find((p) => String(p.id) === promoId);
+        if (!promo) return { data: false, error: null };
+        const timesUsed = Math.max(0, Number(promo.times_used ?? 0) || 0);
+        if (timesUsed === 0) return { data: false, error: null };
+        promo.times_used = timesUsed - 1;
+        writeDb(db);
+        return { data: true, error: null };
+      }
       return { data: null, error: { message: `Unknown local RPC: ${fnName}` } };
     },
     storage: {

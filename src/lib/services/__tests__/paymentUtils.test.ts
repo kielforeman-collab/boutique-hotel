@@ -9,6 +9,8 @@ import {
   resolveChargeIdempotency,
   resolveGroupChargeIdempotency,
   resolveLedgerPaymentStatus,
+  resolvePromoClaimOutcome,
+  resolvePromoClaimRelease,
   resolveRefundPaymentStatus,
   resolveVoucherDisputeAction,
   resolveVoucherLedgerFailure,
@@ -650,5 +652,65 @@ describe("shouldRotateIdempotencyKey (audit #2 B6)", () => {
     assert.equal(shouldRotateIdempotencyKey({ status: 409 }), false);
     assert.equal(shouldRotateIdempotencyKey({ status: 429 }), false);
     assert.equal(shouldRotateIdempotencyKey({}), false);
+  });
+});
+
+describe("promo claim/release decisions (audit #2 B3)", () => {
+  it("B3 gates on the atomic RPC boolean", () => {
+    assert.deepEqual(
+      resolvePromoClaimOutcome({
+        rpcData: true,
+        rpcError: null,
+        isLocalDevMode: false,
+      }),
+      { kind: "claimed" }
+    );
+    assert.deepEqual(
+      resolvePromoClaimOutcome({
+        rpcData: false,
+        rpcError: null,
+        isLocalDevMode: false,
+      }),
+      { kind: "cap-reached" }
+    );
+  });
+
+  it("B3 RPC error fails closed in production, falls back only locally", () => {
+    const err = { message: "function does not exist" };
+    assert.deepEqual(
+      resolvePromoClaimOutcome({
+        rpcData: null,
+        rpcError: err,
+        isLocalDevMode: false,
+      }),
+      { kind: "error" }
+    );
+    assert.deepEqual(
+      resolvePromoClaimOutcome({
+        rpcData: null,
+        rpcError: err,
+        isLocalDevMode: true,
+      }),
+      { kind: "local-fallback" }
+    );
+  });
+
+  it("B3 releases on failure, keeps on success and needs_recovery", () => {
+    assert.equal(
+      resolvePromoClaimRelease({ claimed: true, outcome: "failed" }),
+      "release"
+    );
+    assert.equal(
+      resolvePromoClaimRelease({ claimed: true, outcome: "succeeded" }),
+      "keep-claimed"
+    );
+    assert.equal(
+      resolvePromoClaimRelease({ claimed: true, outcome: "needs-recovery" }),
+      "keep-claimed"
+    );
+    assert.equal(
+      resolvePromoClaimRelease({ claimed: false, outcome: "failed" }),
+      "nothing-claimed"
+    );
   });
 });

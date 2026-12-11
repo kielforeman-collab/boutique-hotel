@@ -11,6 +11,8 @@ import type {
   RateRuleType,
   StayAddonRecord,
 } from "@/lib/types/revenue";
+import { isLocalDevMode } from "@/lib/localDevMode";
+import { resolvePromoClaimOutcome } from "./paymentUtils.ts";
 import { logger } from "@/lib/logger";
 
 export const REVENUE_CONFIG_CACHE_TAG = "revenue-config";
@@ -141,28 +143,107 @@ export async function lookupPromoCode(
 }
 
 /**
- * Atomically increments promo code usage count after a confirmed booking payment.
- * Uses SECURITY DEFINER RPC in Postgres to avoid check-then-act races under concurrency.
+ * Audit #2 B3: atomically claims one promo usage slot BEFORE Square
+ * capture, gating on the RPC boolean so two concurrent bookings cannot
+ * both take the last slot. Returns the promo id on a successful claim
+ * (needed to release), "cap-reached" when max_uses is exhausted, or
+ * throws on RPC error in production (fail closed — no discount given
+ * away, no slot burned). Read-modify-write fallback is Local Dev only.
  */
-export async function incrementPromoCodeUsage(code?: string | null) {
+export async function claimPromoCodeUsage(
+  code?: string | null
+): Promise<
+  | { claimed: true; promoId: string }
+  | { claimed: false; reason: "no-code" | "cap-reached" }
+> {
   const cleaned = (code || "").trim().toUpperCase();
-  if (!cleaned) return;
+  if (!cleaned) return { claimed: false, reason: "no-code" };
+
+  const promo = await lookupPromoCode(cleaned);
+  if (!promo) return { claimed: false, reason: "cap-reached" };
+
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("increment_promo_code_usage", {
+    p_code: cleaned,
+  });
+  const outcome = resolvePromoClaimOutcome({
+    rpcData: data,
+    rpcError: error,
+    isLocalDevMode: isLocalDevMode(),
+  });
+
+  if (outcome.kind === "claimed") {
+    return { claimed: true, promoId: promo.id };
+  }
+  if (outcome.kind === "cap-reached") {
+    return { claimed: false, reason: "cap-reached" };
+  }
+  if (outcome.kind === "error") {
+    logger.error("claimPromoCodeUsage RPC failed — failing closed", {
+      code: cleaned,
+      error,
+    });
+    throw new Error(
+      "Promo code could not be verified. Please try again in a moment."
+    );
+  }
+
+  // Local Dev Mode fallback: read-modify-write against the adapter.
+  const fresh = await lookupPromoCode(cleaned);
+  if (!fresh) return { claimed: false, reason: "cap-reached" };
+  if (fresh.max_uses !== null && fresh.times_used >= fresh.max_uses) {
+    return { claimed: false, reason: "cap-reached" };
+  }
+  const { error: updateErr } = await admin
+    .from("promo_codes")
+    .update({ times_used: fresh.times_used + 1 })
+    .eq("id", fresh.id);
+  if (updateErr) {
+    throw new Error(
+      "Promo code could not be verified. Please try again in a moment."
+    );
+  }
+  return { claimed: true, promoId: fresh.id };
+}
+
+/**
+ * Audit #2 B3: releases a previously claimed promo slot after a failed
+ * capture/decline (or compensating refund). Never throws — it runs in
+ * compensation paths; a failed release is logged for manual correction.
+ */
+export async function releasePromoCodeUsage(
+  promoId?: string | null
+): Promise<void> {
+  if (!promoId) return;
   try {
     const admin = createAdminClient();
-    const { error: rpcError } = await admin.rpc("increment_promo_code_usage", {
-      p_code: cleaned,
+    const { error } = await admin.rpc("decrement_promo_code_usage", {
+      p_promo_id: promoId,
     });
-    if (!rpcError) return;
-
-    // Fallback for Local Dev Mode / pre-migration DB
-    const promo = await lookupPromoCode(cleaned);
-    if (!promo) return;
-    if (promo.max_uses !== null && promo.times_used >= promo.max_uses) return;
+    if (!error) return;
+    if (!isLocalDevMode()) {
+      logger.error("releasePromoCodeUsage RPC failed — slot not released", {
+        promoId,
+        error,
+      });
+      return;
+    }
+    // Local Dev Mode fallback: read-modify-write, floored at 0.
+    const { data } = await admin
+      .from("promo_codes")
+      .select("*")
+      .eq("id", promoId)
+      .maybeSingle();
+    if (!data) return;
+    const timesUsed = Math.max(0, Number(data.times_used ?? 0) || 0);
     await admin
       .from("promo_codes")
-      .update({ times_used: promo.times_used + 1 })
-      .eq("id", promo.id);
+      .update({ times_used: Math.max(0, timesUsed - 1) })
+      .eq("id", promoId);
   } catch (err) {
-    logger.warn("incrementPromoCodeUsage skipped", { error: err });
+    logger.error("releasePromoCodeUsage failed — slot not released", {
+      promoId,
+      error: err,
+    });
   }
 }

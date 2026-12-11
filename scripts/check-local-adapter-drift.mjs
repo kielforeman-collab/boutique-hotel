@@ -26,10 +26,6 @@ const srcDir = path.join(root, "src");
 // falls back to plain table operations in Local Dev Mode.
 const RPC_FALLBACKS = new Map([
   [
-    "increment_promo_code_usage",
-    "revenueService falls back to read-modify-write on promo_codes",
-  ],
-  [
     "redeem_gift_voucher",
     "voucherService skips the RPC entirely in Local Dev Mode; production fails closed (audit #2 B5)",
   ],
