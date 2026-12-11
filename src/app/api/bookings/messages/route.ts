@@ -4,7 +4,7 @@ import { z } from "zod";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { verifyGuestBookingToken } from "@/lib/guestToken";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { dispatchTransactionalEmail } from "@/lib/services/emailService";
 import {
@@ -28,11 +28,6 @@ function resolveSiteOrigin(): string {
   return "http://localhost:3000";
 }
 
-function getClientIp(request: NextRequest): string {
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
-}
 
 async function authorizeBookingAccess(params: {
   booking: Record<string, unknown>;
@@ -129,7 +124,7 @@ export async function GET(request: NextRequest) {
     }
 
     const clientIp = getClientIp(request);
-    const rl = checkRateLimit({
+    const rl = await checkRateLimit({
       key: `booking-messages-get:${clientIp}:${bookingId}`,
       maxRequests: 60,
       windowMs: 60_000,
@@ -227,7 +222,7 @@ export async function POST(request: NextRequest) {
 
     const { bookingId, guestToken, body } = parsed.data;
     const clientIp = getClientIp(request);
-    const rl = checkRateLimit({
+    const rl = await checkRateLimit({
       key: `booking-messages-post:${clientIp}:${bookingId}`,
       maxRequests: 20,
       windowMs: 5 * 60_000,

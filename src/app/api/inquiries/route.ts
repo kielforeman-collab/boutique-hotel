@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/utils/supabase/admin";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { dispatchTransactionalEmail } from "@/lib/services/emailService";
 import { escapeEmailHtml } from "@/lib/services/emailUtils";
@@ -27,11 +27,8 @@ const InquirySchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip")?.trim() ||
-      "unknown";
-    const rl = checkRateLimit({
+    const ip = getClientIp(request);
+    const rl = await checkRateLimit({
       key: `guest-inquiry:${ip}`,
       maxRequests: 5,
       windowMs: 10 * 60_000,

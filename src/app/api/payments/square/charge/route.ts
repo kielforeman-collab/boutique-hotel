@@ -11,7 +11,7 @@ import {
   formatSquareError,
   getActiveSquareContext,
 } from "@/lib/square";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { signGuestBookingToken } from "@/lib/guestToken";
 import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import {
@@ -67,11 +67,6 @@ const ChargeRequestSchema = z.object({
   idempotencyKey: z.string().uuid(),
 });
 
-function getClientIp(request: NextRequest): string {
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
-}
 
 export async function POST(request: NextRequest) {
   let createdBookingId: string | null = null;
@@ -163,7 +158,7 @@ export async function POST(request: NextRequest) {
     const rateKey = user
       ? `sq-charge:user:${user.id}`
       : `sq-charge:guest:${clientIp}:${resolvedEmail}`;
-    const rl = checkRateLimit({
+    const rl = await checkRateLimit({
       key: rateKey,
       maxRequests: 8,
       windowMs: 60_000,

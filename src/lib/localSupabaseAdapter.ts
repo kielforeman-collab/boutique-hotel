@@ -26,6 +26,7 @@ import {
 } from "@/lib/types/pms";
 import { LOCAL_USERS } from "@/lib/localDevMode";
 import { DEFAULT_MESSAGE_TEMPLATES } from "@/lib/services/messagingUtils";
+import { evaluateRateLimitWindow } from "@/lib/services/rateLimitUtils";
 
 interface LocalDbSchema {
   profiles: Array<Record<string, unknown>>;
@@ -54,6 +55,7 @@ interface LocalDbSchema {
   booking_groups: Array<Record<string, unknown>>;
   booking_messages: Array<Record<string, unknown>>;
   message_templates: Array<Record<string, unknown>>;
+  api_rate_limits: Array<Record<string, unknown>>;
 }
 
 type TableName = keyof LocalDbSchema;
@@ -407,6 +409,7 @@ function createInitialDb(): LocalDbSchema {
     ],
     booking_groups: [],
     booking_messages: [],
+    api_rate_limits: [],
     message_templates: DEFAULT_MESSAGE_TEMPLATES.map((t) => ({
       ...t,
       created_at: now,
@@ -661,6 +664,7 @@ function readDb(): LocalDbSchema {
       guest_profiles: parsed.guest_profiles ?? [],
       booking_groups: parsed.booking_groups ?? [],
       booking_messages: parsed.booking_messages ?? [],
+      api_rate_limits: parsed.api_rate_limits ?? [],
       message_templates:
         parsed.message_templates && parsed.message_templates.length > 0
           ? parsed.message_templates
@@ -1296,6 +1300,60 @@ export function createLocalSupabaseAdapter(options?: {
         promo.times_used = timesUsed - 1;
         writeDb(db);
         return { data: true, error: null };
+      }
+      if (fnName === "check_and_increment_rate_limit") {
+        // Audit #2 B9: mirror the fixed-window RPC semantics exactly via
+        // the shared pure evaluator.
+        const db = readDb();
+        const key = String(args.p_key ?? "");
+        const maxRequests = Math.max(0, Number(args.p_max ?? 0) || 0);
+        const windowSeconds = Math.max(
+          1,
+          Number(args.p_window_seconds ?? 60) || 60
+        );
+        const nowMs = Date.now();
+        const existing = db.api_rate_limits.find(
+          (r) => String(r.key) === key
+        );
+        const { verdict, next } = evaluateRateLimitWindow({
+          existing: existing
+            ? {
+                windowStartMs: Date.parse(String(existing.window_start)),
+                requestCount: Number(existing.request_count ?? 0) || 0,
+                expiresAtMs: Date.parse(String(existing.expires_at)),
+              }
+            : null,
+          nowMs,
+          maxRequests,
+          windowSeconds,
+        });
+        const row = {
+          key,
+          window_start: new Date(next.windowStartMs).toISOString(),
+          request_count: next.requestCount,
+          expires_at: new Date(next.expiresAtMs).toISOString(),
+        };
+        if (existing) Object.assign(existing, row);
+        else db.api_rate_limits.push(row);
+        writeDb(db);
+        return {
+          data: {
+            allowed: verdict.allowed,
+            retry_after_seconds: verdict.retryAfterSeconds,
+          },
+          error: null,
+        };
+      }
+      if (fnName === "purge_expired_rate_limits") {
+        const db = readDb();
+        const nowMs = Date.now();
+        const before = db.api_rate_limits.length;
+        db.api_rate_limits = db.api_rate_limits.filter(
+          (r) => Date.parse(String(r.expires_at)) > nowMs
+        );
+        const deleted = before - db.api_rate_limits.length;
+        if (deleted > 0) writeDb(db);
+        return { data: deleted, error: null };
       }
       return { data: null, error: { message: `Unknown local RPC: ${fnName}` } };
     },

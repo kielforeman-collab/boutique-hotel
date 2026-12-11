@@ -8,7 +8,7 @@ import {
   formatSquareError,
   getActiveSquareContext,
 } from "@/lib/square";
-import { checkRateLimit, getTrustedOrigin } from "@/lib/security";
+import { checkRateLimit, getClientIp, getTrustedOrigin } from "@/lib/security";
 import { signGuestBookingToken } from "@/lib/guestToken";
 import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import { expireStaleBookingHolds } from "@/lib/services/bookingLedger";
@@ -44,11 +44,6 @@ const CheckoutLinkSchema = z.object({
   guestDetails: GuestDetailsSchema.optional(),
 });
 
-function getClientIp(request: NextRequest): string {
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
-}
 
 export async function POST(request: NextRequest) {
   let createdBookingId: string | null = null;
@@ -134,7 +129,7 @@ export async function POST(request: NextRequest) {
     const rateKey = user
       ? `sq-checkout-link:user:${user.id}`
       : `sq-checkout-link:guest:${clientIp}:${resolvedEmail}`;
-    const rl = checkRateLimit({
+    const rl = await checkRateLimit({
       key: rateKey,
       maxRequests: 8,
       windowMs: 60_000,

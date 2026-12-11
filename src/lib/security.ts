@@ -2,6 +2,14 @@ import "server-only";
 
 import crypto from "node:crypto";
 import type { NextRequest } from "next/server";
+import { createAdminClient } from "@/utils/supabase/admin";
+import { logger } from "@/lib/logger";
+import {
+  extractClientIp,
+  mapRateLimitRpcResult,
+  rateLimitWindowSeconds,
+  type RateLimitVerdict,
+} from "@/lib/services/rateLimitUtils";
 
 /**
  * Resolves a trusted origin for payment redirect URLs without trusting spoofable X-Forwarded-Host headers.
@@ -50,41 +58,49 @@ export function deterministicUuid(seed: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-// Lightweight in-memory sliding-window rate limiter per server instance
-const rateLimitStore = new Map<string, number[]>();
+/**
+ * Client IP for rate-limit keys. Prefers platform-set headers
+ * (x-real-ip / x-vercel-forwarded-for) over the spoofable
+ * x-forwarded-for chain (audit #2 B9).
+ */
+export function getClientIp(request: NextRequest): string {
+  return extractClientIp(request.headers);
+}
 
-export function checkRateLimit(params: {
+/**
+ * Shared fixed-window rate limiter backed by Postgres
+ * (check_and_increment_rate_limit RPC, migration 20261227), replacing the
+ * per-instance in-memory Map whose effective limit scaled with Vercel
+ * instance count (audit #2 B9 / Dec 7 A5). Local Dev Mode emulates the
+ * RPC in the adapter, so zero-env local dev keeps working.
+ *
+ * Fails OPEN on store errors: a rate-limiter outage must not take
+ * bookings down. The failure is logged for visibility.
+ */
+export async function checkRateLimit(params: {
   key: string;
   maxRequests: number;
   windowMs: number;
-}): { allowed: boolean; retryAfterSeconds: number } {
-  const now = Date.now();
-  const windowStart = now - params.windowMs;
-  const timestamps = (rateLimitStore.get(params.key) ?? []).filter(
-    (t) => t > windowStart
-  );
-
-  if (timestamps.length >= params.maxRequests) {
-    const oldest = timestamps[0] ?? now;
-    const retryAfterSeconds = Math.max(
-      1,
-      Math.ceil((oldest + params.windowMs - now) / 1000)
+}): Promise<RateLimitVerdict> {
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin.rpc(
+      "check_and_increment_rate_limit",
+      {
+        p_key: params.key,
+        p_max: params.maxRequests,
+        p_window_seconds: rateLimitWindowSeconds(params.windowMs),
+      }
     );
-    rateLimitStore.set(params.key, timestamps);
-    return { allowed: false, retryAfterSeconds };
+    if (error) throw new Error(error.message);
+    const verdict = mapRateLimitRpcResult(data);
+    if (!verdict) throw new Error("Malformed rate-limit RPC result");
+    return verdict;
+  } catch (err) {
+    logger.warn("Rate limiter unavailable; failing open", {
+      key: params.key,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return { allowed: true, retryAfterSeconds: 0 };
   }
-
-  timestamps.push(now);
-  rateLimitStore.set(params.key, timestamps);
-
-  // Periodic cleanup to keep memory bounded
-  if (rateLimitStore.size > 5000) {
-    for (const [k, list] of rateLimitStore.entries()) {
-      const fresh = list.filter((t) => t > windowStart);
-      if (fresh.length === 0) rateLimitStore.delete(k);
-      else rateLimitStore.set(k, fresh);
-    }
-  }
-
-  return { allowed: true, retryAfterSeconds: 0 };
 }
