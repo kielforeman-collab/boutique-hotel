@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test 'src/**/__tests__/*.test.ts'"
+    "test": "node --test 'src/**/__tests__/*.test.ts'",
+    "check:adapter-drift": "node scripts/check-local-adapter-drift.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
