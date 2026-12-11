@@ -4,7 +4,7 @@ import { z } from "zod";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { verifyGuestBookingToken } from "@/lib/guestToken";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import { checkSuiteAvailability } from "@/lib/services/availabilityService";
@@ -49,11 +49,8 @@ export async function POST(request: NextRequest) {
     const { bookingId, guestToken, checkIn, checkOut, previewOnly } =
       parsed.data;
 
-    const clientIp =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip")?.trim() ||
-      "unknown";
-    const rl = checkRateLimit({
+    const clientIp = getClientIp(request);
+    const rl = await checkRateLimit({
       key: `reschedule:${clientIp}:${bookingId}`,
       maxRequests: previewOnly ? 30 : 8,
       windowMs: 5 * 60_000,

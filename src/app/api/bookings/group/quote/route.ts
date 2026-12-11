@@ -20,6 +20,7 @@ import {
 import { RATE_PLAN_CATALOG, normalizeRatePlan } from "@/lib/services/ratePlanUtils";
 import type { PaymentPlan } from "@/lib/types/payments";
 import { logger } from "@/lib/logger";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,6 +39,22 @@ const GroupQuoteSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
+    // Promo/pricing scraping bound (audit #2 B9): quote was unlimited,
+    // making it a free promo-validity oracle.
+    const rl = await checkRateLimit({
+      key: `group-quote:${getClientIp(request)}`,
+      maxRequests: 30,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many requests. Please wait ${rl.retryAfterSeconds}s.`,
+        },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
     const parsed = GroupQuoteSchema.safeParse(body);
     if (!parsed.success) {

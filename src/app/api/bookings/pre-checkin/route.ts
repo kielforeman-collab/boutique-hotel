@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { verifyGuestBookingToken } from "@/lib/guestToken";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { PreArrivalCheckInSchema } from "@/lib/services/preCheckinUtils";
 import { logger } from "@/lib/logger";
 
@@ -11,11 +11,8 @@ export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip")?.trim() ||
-      "unknown";
-    const rl = checkRateLimit({
+    const ip = getClientIp(request);
+    const rl = await checkRateLimit({
       key: `pre-checkin:${ip}`,
       maxRequests: 10,
       windowMs: 10 * 60_000,

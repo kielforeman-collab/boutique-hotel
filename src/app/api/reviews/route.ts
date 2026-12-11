@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { verifyGuestBookingToken } from "@/lib/guestToken";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { isVerifiedStayReview } from "@/lib/services/reviewUtils";
 import {
   CreateSuiteReviewSchema,
@@ -90,11 +90,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip")?.trim() ||
-      "unknown";
-    const rl = checkRateLimit({
+    const ip = getClientIp(request);
+    const rl = await checkRateLimit({
       key: `suite-review:${ip}`,
       maxRequests: 5,
       windowMs: 10 * 60_000,

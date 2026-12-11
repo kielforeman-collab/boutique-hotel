@@ -8,7 +8,7 @@ import {
   formatSquareError,
   getActiveSquareContext,
 } from "@/lib/square";
-import { checkRateLimit, getTrustedOrigin } from "@/lib/security";
+import { checkRateLimit, getClientIp, getTrustedOrigin } from "@/lib/security";
 import { verifyGuestBookingToken } from "@/lib/guestToken";
 import { splitInclusiveTotalCents } from "@/lib/services/pricing";
 import { logger } from "@/lib/logger";
@@ -51,11 +51,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const clientIp =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip")?.trim() ||
-      "unknown";
-    const rl = checkRateLimit({
+    const clientIp = getClientIp(request);
+    const rl = await checkRateLimit({
       key: user
         ? `sq-balance-link:${user.id}`
         : `sq-balance-link:guest:${clientIp}:${bookingId}`,

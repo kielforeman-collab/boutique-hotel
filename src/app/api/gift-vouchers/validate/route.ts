@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { ValidateGiftVoucherSchema } from "@/lib/types/vouchers";
 import { lookupGiftVoucherByCode } from "@/lib/services/voucherService";
 import {
@@ -17,11 +17,8 @@ export const runtime = "nodejs";
  */
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip")?.trim() ||
-      "unknown";
-    const rl = checkRateLimit({
+    const ip = getClientIp(request);
+    const rl = await checkRateLimit({
       key: `gift-voucher-validate:${ip}`,
       maxRequests: 12,
       windowMs: 10 * 60_000,

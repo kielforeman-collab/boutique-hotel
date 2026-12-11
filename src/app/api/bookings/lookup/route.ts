@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createAdminClient } from "@/utils/supabase/admin";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { signGuestBookingToken } from "@/lib/guestToken";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { calculateRefundEligibility } from "@/lib/services/pricing";
@@ -28,11 +28,6 @@ const LookupSchema = z.object({
     .max(160),
 });
 
-function getClientIp(request: NextRequest): string {
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -53,7 +48,7 @@ export async function POST(request: NextRequest) {
     const normalizedEmail = normalizeGuestEmail(email);
     const ip = getClientIp(request);
 
-    const rl = checkRateLimit({
+    const rl = await checkRateLimit({
       key: `guest-lookup:${ip}:${normalizedEmail}`,
       maxRequests: 12,
       windowMs: 5 * 60_000,

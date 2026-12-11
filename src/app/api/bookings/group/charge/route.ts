@@ -9,7 +9,7 @@ import {
   formatSquareError,
   getActiveSquareContext,
 } from "@/lib/square";
-import { checkRateLimit, deterministicUuid } from "@/lib/security";
+import { checkRateLimit, getClientIp, deterministicUuid } from "@/lib/security";
 import { signGuestBookingToken } from "@/lib/guestToken";
 import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import {
@@ -62,11 +62,6 @@ const GroupChargeSchema = z.object({
   idempotencyKey: z.string().uuid(),
 });
 
-function getClientIp(request: NextRequest): string {
-  const fwd = request.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
-}
 
 export async function POST(request: NextRequest) {
   let createdGroupId: string | null = null;
@@ -125,7 +120,7 @@ export async function POST(request: NextRequest) {
     const resolvedPhone = guestDetails.guestPhone.trim();
 
     const clientIp = getClientIp(request);
-    const rl = checkRateLimit({
+    const rl = await checkRateLimit({
       key: `sq-group-charge:${clientIp}:${resolvedEmail}`,
       maxRequests: 6,
       windowMs: 60_000,

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/utils/supabase/admin";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { CreateWaitlistSchema } from "@/lib/types/operations";
 import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import { normalizeWaitlistEmail } from "@/lib/services/waitlistUtils";
@@ -10,11 +10,8 @@ export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip")?.trim() ||
-      "unknown";
-    const rl = checkRateLimit({
+    const ip = getClientIp(request);
+    const rl = await checkRateLimit({
       key: `waitlist-join:${ip}`,
       maxRequests: 6,
       windowMs: 10 * 60_000,

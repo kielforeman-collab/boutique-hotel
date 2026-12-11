@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type { Square } from "square";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { isLocalDevMode } from "@/lib/localDevMode";
 import { formatSquareError, getActiveSquareContext } from "@/lib/square";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
@@ -15,16 +15,14 @@ import {
   verifySquarePaymentAmount,
 } from "@/lib/services/paymentUtils";
 import { logger } from "@/lib/logger";
+import { normalizeGuestEmail } from "@/lib/services/guestBookingUtils";
 
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip")?.trim() ||
-      "unknown";
-    const rl = checkRateLimit({
+    const ip = getClientIp(request);
+    const rl = await checkRateLimit({
       key: `gift-voucher-purchase:${ip}`,
       maxRequests: 8,
       windowMs: 10 * 60_000,
@@ -62,6 +60,22 @@ export async function POST(request: NextRequest) {
       verificationToken,
       idempotencyKey,
     } = parsed.data;
+
+    // Per-email velocity limit (audit #2 B9): the IP limit above doesn't
+    // stop distributed card-testing against one purchaser identity.
+    const emailRl = await checkRateLimit({
+      key: `gift-voucher-purchase-email:${normalizeGuestEmail(purchaserEmail)}`,
+      maxRequests: 5,
+      windowMs: 60 * 60_000,
+    });
+    if (!emailRl.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many requests. Please wait ${emailRl.retryAfterSeconds}s.`,
+        },
+        { status: 429 }
+      );
+    }
 
     const settings = await getPublicHotelSettings();
     const currency = (settings.currency || "CAD").toUpperCase();

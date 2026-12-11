@@ -39,6 +39,16 @@ async function handlePreArrivalCron(request: NextRequest) {
     }
 
     const admin = createAdminClient();
+
+    // Daily sweep of expired rate-limit windows (audit #2 B9) so the
+    // shared store stays bounded. Best-effort: never block the cron.
+    const { error: purgeError } = await admin.rpc(
+      "purge_expired_rate_limits"
+    );
+    if (purgeError) {
+      logger.warn("Rate-limit purge failed", { error: purgeError.message });
+    }
+
     const settings = await getPublicHotelSettings();
     const todayStr = getTodayInTimezone(settings.timezone || "America/Vancouver");
 

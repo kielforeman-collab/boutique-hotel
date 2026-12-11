@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { verifyCleanerReadyToken } from "@/lib/guestToken";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, getClientIp } from "@/lib/security";
 import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
@@ -21,11 +21,8 @@ const CleanerReadySchema = z.object({
  */
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip")?.trim() ||
-      "unknown";
-    const rl = checkRateLimit({
+    const ip = getClientIp(request);
+    const rl = await checkRateLimit({
       key: `cleaner-ready:${ip}`,
       maxRequests: 20,
       windowMs: 5 * 60_000,
