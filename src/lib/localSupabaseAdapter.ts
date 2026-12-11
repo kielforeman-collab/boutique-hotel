@@ -1,3 +1,17 @@
+/**
+ * Local Dev Mode adapter — FROZEN SURFACE, drift-guarded in CI.
+ *
+ * Hand-mirrors the Supabase schema (tables, seed data, query builder,
+ * auth/storage/RPC emulation over a JSON file) so the app runs locally
+ * with zero env vars. Development only; production never loads this.
+ *
+ * CONTRACT: any migration adding a table or RPC must update this file in
+ * the same commit — LocalDbSchema, createInitialDb() seed, and readDb()
+ * backfill for tables; rpc() emulation or a documented call-site fallback
+ * for RPCs. `npm run check:adapter-drift` enforces this in CI
+ * (scripts/check-local-adapter-drift.mjs). Do not add features here that
+ * only exist in Local Dev Mode.
+ */
 import "server-only";
 
 import crypto from "node:crypto";
