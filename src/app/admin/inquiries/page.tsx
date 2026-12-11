@@ -120,7 +120,7 @@ export default async function AdminInquiriesPage() {
         title: String(r.title ?? ""),
         comment: String(r.comment ?? ""),
         stay_date: String(r.stay_date ?? ""),
-        is_verified: Boolean(r.is_verified ?? true),
+        is_verified: Boolean(r.is_verified ?? false),
         is_published: Boolean(r.is_published ?? true),
         owner_reply: String(r.owner_reply ?? ""),
         owner_replied_at: r.owner_replied_at
