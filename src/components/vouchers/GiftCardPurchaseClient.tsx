@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import type { ActiveSquarePublicConfig } from "@/lib/types/payments";
+import { shouldRotateIdempotencyKey } from "@/lib/services/paymentUtils";
 import { logger } from "@/lib/logger";
 
 declare global {
@@ -112,6 +113,20 @@ export default function GiftCardPurchaseClient({
     ? Math.round(Number(customDollars) * 100)
     : amountCents;
 
+  // Audit #2 B6: changing the amount is a new purchase intent — rotate
+  // the idempotency key. Ambiguous failures retain it (below) so a retry
+  // hits server-side idempotency instead of double-charging.
+  const attemptedAmountRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      attemptedAmountRef.current !== null &&
+      attemptedAmountRef.current !== effectiveAmountCents
+    ) {
+      idempotencyKeyRef.current = crypto.randomUUID();
+      attemptedAmountRef.current = null;
+    }
+  }, [effectiveAmountCents]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!Number.isFinite(effectiveAmountCents) || effectiveAmountCents < 2500) {
@@ -143,6 +158,7 @@ export default function GiftCardPurchaseClient({
         sourceId = tokenResult.token;
       }
 
+      attemptedAmountRef.current = effectiveAmountCents;
       const res = await fetch("/api/gift-vouchers/purchase", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -160,15 +176,25 @@ export default function GiftCardPurchaseClient({
       const json = await res.json();
       if (!res.ok || !json.success) {
         toast.error(json.error || "Could not complete gift voucher purchase.");
-        idempotencyKeyRef.current = crypto.randomUUID();
+        if (
+          shouldRotateIdempotencyKey({
+            status: res.status,
+            canRotateKey: json.canRotateKey,
+          })
+        ) {
+          idempotencyKeyRef.current = crypto.randomUUID();
+          attemptedAmountRef.current = null;
+        }
         return;
       }
 
       setPurchased(json.voucher);
+      idempotencyKeyRef.current = crypto.randomUUID();
+      attemptedAmountRef.current = null;
       toast.success("Digital stay voucher issued and emailed!");
     } catch {
+      // Network/ambiguous failure: retain the key so retry is idempotent.
       toast.error("Unexpected error purchasing gift voucher.");
-      idempotencyKeyRef.current = crypto.randomUUID();
     } finally {
       setSubmitting(false);
     }
