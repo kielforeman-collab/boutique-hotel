@@ -64,7 +64,13 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await query;
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      logger.error("Channel API list bookings query error", {
+        error: error.message,
+      });
+      return NextResponse.json(
+        { error: "Failed to load bookings." },
+        { status: 500 }
+      );
     }
 
     const rows = ((data ?? []) as Array<Record<string, unknown>>).filter((b) => {

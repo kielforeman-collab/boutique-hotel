@@ -143,12 +143,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const dateCheck = parseAndValidateStayDates(checkIn, checkOut);
+    const { client: squareClient, config } = await getActiveSquareContext();
+    const dateCheck = parseAndValidateStayDates(checkIn, checkOut, {
+      yesterdayGrace: config.settings.allow_yesterday_checkin_grace,
+    });
     if (!dateCheck.ok) {
       return NextResponse.json({ error: dateCheck.error }, { status: 400 });
     }
-
-    const { client: squareClient, config } = await getActiveSquareContext();
     if (!config.settings.enable_hosted_checkout) {
       return NextResponse.json(
         { error: "Square Hosted Checkout links are currently disabled." },

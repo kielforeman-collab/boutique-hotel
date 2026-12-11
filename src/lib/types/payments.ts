@@ -61,6 +61,8 @@ export interface PublicHotelSettings {
   housekeeping_notify_emails: string;
   housekeeping_notify_on_checkout: boolean;
   housekeeping_daily_digest_enabled: boolean;
+  /** Audit #2 D5: allow check-in dated yesterday (UTC) for late-night local bookings. */
+  allow_yesterday_checkin_grace: boolean;
   secret_hints: SecretHints;
 }
 
@@ -201,6 +203,7 @@ export const DEFAULT_HOTEL_SETTINGS: PublicHotelSettings = {
   housekeeping_notify_emails: "",
   housekeeping_notify_on_checkout: true,
   housekeeping_daily_digest_enabled: true,
+  allow_yesterday_checkin_grace: true,
   secret_hints: {},
 };
 
@@ -342,6 +345,7 @@ export const AdminSettingsUpdateSchema = z.object({
   housekeeping_notify_emails: z.string().trim().max(500).optional().default(""),
   housekeeping_notify_on_checkout: z.boolean().optional().default(true),
   housekeeping_daily_digest_enabled: z.boolean().optional().default(true),
+  allow_yesterday_checkin_grace: z.boolean().optional().default(true),
 });
 
 export const AdminSecretsUpdateSchema = z.object({

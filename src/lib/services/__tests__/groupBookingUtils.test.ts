@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   allocateGroupPaymentCents,
   generateGroupCode,
+  validateGroupOccupancy,
   validateGroupRoomIds,
 } from "../groupBookingUtils.ts";
 
@@ -74,5 +75,42 @@ describe("groupBookingUtils", () => {
     if (valid.ok) {
       assert.deepEqual(valid.roomIds, ["r1", "r2", "r3"]);
     }
+  });
+});
+
+describe("validateGroupOccupancy (audit #2 F6 group parity)", () => {
+  const suites = [
+    { maxAdults: 2, maxChildren: 1, capacity: 3 },
+    { maxAdults: 2, maxChildren: 0, capacity: 2 },
+  ];
+
+  it("accepts a party that fits the combined suite limits", () => {
+    assert.equal(
+      validateGroupOccupancy({ adults: 4, children: 1, suites }).ok,
+      true
+    );
+  });
+
+  it("rejects adults/children/total beyond combined limits", () => {
+    assert.equal(
+      validateGroupOccupancy({ adults: 5, children: 0, suites }).ok,
+      false
+    );
+    assert.equal(
+      validateGroupOccupancy({ adults: 2, children: 2, suites }).ok,
+      false
+    );
+    // Adults and children each fit their own cap but exceed total capacity.
+    assert.equal(
+      validateGroupOccupancy({
+        adults: 4,
+        children: 1,
+        suites: [
+          { maxAdults: 2, maxChildren: 1, capacity: 2 },
+          { maxAdults: 2, maxChildren: 1, capacity: 2 },
+        ],
+      }).ok,
+      false
+    );
   });
 });

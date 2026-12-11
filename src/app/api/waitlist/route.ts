@@ -4,6 +4,7 @@ import { checkRateLimit, getClientIp } from "@/lib/security";
 import { CreateWaitlistSchema } from "@/lib/types/operations";
 import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import { normalizeWaitlistEmail } from "@/lib/services/waitlistUtils";
+import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
@@ -52,7 +53,11 @@ export async function POST(request: NextRequest) {
     }
 
     const maxNights = Math.max(1, Number(room.max_nights ?? 60) || 60);
-    const dateCheck = parseAndValidateStayDates(checkIn, checkOut, maxNights);
+    const settings = await getPublicHotelSettings();
+    const dateCheck = parseAndValidateStayDates(checkIn, checkOut, {
+      maxNights,
+      yesterdayGrace: settings.allow_yesterday_checkin_grace,
+    });
     if (!dateCheck.ok) {
       return NextResponse.json({ error: dateCheck.error }, { status: 400 });
     }

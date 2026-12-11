@@ -80,11 +80,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: validatedIds.error }, { status: 400 });
     }
 
-    const dateCheck = parseAndValidateStayDates(checkIn, checkOut);
-    if (!dateCheck.ok) {
-      return NextResponse.json({ error: dateCheck.error }, { status: 400 });
-    }
-
     const admin = createAdminClient();
     const [roomsRes, settings, revenueConfig, promoRecord] = await Promise.all([
       admin.from("rooms").select("*").in("id", validatedIds.roomIds),
@@ -92,6 +87,13 @@ export async function POST(request: NextRequest) {
       loadActiveRevenueConfig(),
       promoCode ? lookupPromoCode(promoCode) : Promise.resolve(null),
     ]);
+
+    const dateCheck = parseAndValidateStayDates(checkIn, checkOut, {
+      yesterdayGrace: settings.allow_yesterday_checkin_grace,
+    });
+    if (!dateCheck.ok) {
+      return NextResponse.json({ error: dateCheck.error }, { status: 400 });
+    }
 
     if (roomsRes.error) {
       logger.error("Group quote rooms error", { error: roomsRes.error.message });

@@ -49,6 +49,17 @@ async function handlePreArrivalCron(request: NextRequest) {
       logger.warn("Rate-limit purge failed", { error: purgeError.message });
     }
 
+    // 90-day email_logs retention (audit #2 F6 / Dec 7 A9). Best-effort.
+    const { error: emailPurgeError } = await admin.rpc(
+      "purge_old_email_logs",
+      { p_retention_days: 90 }
+    );
+    if (emailPurgeError) {
+      logger.warn("Email-log purge failed", {
+        error: emailPurgeError.message,
+      });
+    }
+
     const settings = await getPublicHotelSettings();
     const todayStr = getTodayInTimezone(settings.timezone || "America/Vancouver");
 

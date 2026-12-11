@@ -5,6 +5,7 @@ import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { dispatchTransactionalEmail } from "@/lib/services/emailService";
 import {
   buildConciergeMessageEmail,
+  classifyScheduledMessageInsertError,
   DEFAULT_MESSAGE_TEMPLATES,
   determineScheduledTriggerForBooking,
   renderMessageTemplate,
@@ -114,6 +115,7 @@ async function handleScheduledMessagesCron(request: NextRequest) {
 
     let sentCount = 0;
     let skippedCount = 0;
+    let failedCount = 0;
     const BATCH_SIZE = 5;
 
     for (let i = 0; i < jobs.length; i += BATCH_SIZE) {
@@ -122,15 +124,19 @@ async function handleScheduledMessagesCron(request: NextRequest) {
         batch.map(async ({ booking, template }) => {
           const bookingId = String(booking.id);
 
-          // Dedupe check (backed by unique partial index in Postgres)
+          // Dedupe check (backed by unique partial index in Postgres).
+          // Audit #2 F6: an existing row whose email never went out
+          // (email_sent_at null) retries the email instead of skipping.
           const { data: existing } = await admin
             .from("booking_messages")
-            .select("id")
+            .select("id, body, email_sent_at")
             .eq("booking_id", bookingId)
             .eq("template_slug", template.slug)
             .maybeSingle();
 
-          if (existing) return "skipped" as const;
+          if (existing && (existing.email_sent_at || !booking.guest_email)) {
+            return "skipped" as const;
+          }
 
           const roomName =
             (booking.rooms as { name?: string } | null)?.name || "Your Suite";
@@ -149,21 +155,39 @@ async function handleScheduledMessagesCron(request: NextRequest) {
             checkoutHour: settings.checkout_hour,
           });
 
-          const { error: insertErr } = await admin
-            .from("booking_messages")
-            .insert({
-              booking_id: bookingId,
-              sender_role: "system",
-              sender_name: `${settings.hotel_name} Concierge`,
-              body: bodyText,
-              template_slug: template.slug,
-              read_at: null,
-              created_at: new Date().toISOString(),
-            });
+          let messageId: string | null = existing
+            ? String(existing.id)
+            : null;
+          if (!existing) {
+            const { data: inserted, error: insertErr } = await admin
+              .from("booking_messages")
+              .insert({
+                booking_id: bookingId,
+                sender_role: "system",
+                sender_name: `${settings.hotel_name} Concierge`,
+                body: bodyText,
+                template_slug: template.slug,
+                read_at: null,
+                created_at: new Date().toISOString(),
+              })
+              .select("id")
+              .maybeSingle();
 
-          if (insertErr) {
-            // 23505 means another concurrent cron run already inserted it
-            return "skipped" as const;
+            const outcome = classifyScheduledMessageInsertError(insertErr);
+            if (outcome === "duplicate") {
+              // 23505: another concurrent cron run already inserted it.
+              return "skipped" as const;
+            }
+            if (outcome === "failed") {
+              logger.error("Scheduled message insert failed", {
+                bookingId,
+                templateSlug: template.slug,
+                error: insertErr?.message,
+                code: insertErr?.code,
+              });
+              return "failed" as const;
+            }
+            messageId = inserted ? String(inserted.id) : null;
           }
 
           if (booking.guest_email) {
@@ -177,16 +201,31 @@ async function handleScheduledMessagesCron(request: NextRequest) {
               roomName,
               confirmationCode: code,
               senderName: `${settings.hotel_name} Concierge`,
-              messageBody: bodyText,
+              messageBody: existing?.body ? String(existing.body) : bodyText,
               manageBookingUrl: manageUrl,
             });
-            await dispatchTransactionalEmail({
+            const dispatch = await dispatchTransactionalEmail({
               template: "concierge_scheduled",
               recipientEmail: String(booking.guest_email),
               subject: email.subject,
               html: email.html,
               text: email.text,
             });
+            if (!dispatch.success) {
+              // Leave email_sent_at null: next cron run retries the email
+              // without duplicating the in-app message.
+              logger.warn("Scheduled message email failed; will retry", {
+                bookingId,
+                templateSlug: template.slug,
+              });
+              return "failed" as const;
+            }
+            if (messageId) {
+              await admin
+                .from("booking_messages")
+                .update({ email_sent_at: new Date().toISOString() })
+                .eq("id", messageId);
+            }
           }
 
           return "sent" as const;
@@ -196,6 +235,8 @@ async function handleScheduledMessagesCron(request: NextRequest) {
       for (const r of results) {
         if (r.status === "fulfilled" && r.value === "sent") {
           sentCount += 1;
+        } else if (r.status === "fulfilled" && r.value === "failed") {
+          failedCount += 1;
         } else {
           skippedCount += 1;
         }
@@ -207,6 +248,7 @@ async function handleScheduledMessagesCron(request: NextRequest) {
       todayStr,
       sentCount,
       skippedCount,
+      failedCount,
     });
   } catch (err) {
     logger.error("Scheduled messages cron error", { error: err });

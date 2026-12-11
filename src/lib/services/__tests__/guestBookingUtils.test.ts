@@ -5,6 +5,7 @@ import {
   fallbackConfirmationCode,
   generateConfirmationCode,
   GuestDetailsSchema,
+  resolveAttachedUserId,
   validateSuiteOccupancy,
 } from "../guestBookingUtils.ts";
 
@@ -118,6 +119,46 @@ describe("guestBookingUtils", () => {
         capacity: 2,
       }).ok,
       false
+    );
+  });
+});
+
+describe("resolveAttachedUserId (audit #2 F6 group parity)", () => {
+  it("attaches the account only when session email matches guest email", () => {
+    assert.equal(
+      resolveAttachedUserId({
+        sessionUserId: "user-1",
+        sessionEmail: "Guest@Example.ca",
+        guestEmail: "guest@example.ca",
+      }),
+      "user-1"
+    );
+  });
+
+  it("books as guest on email mismatch or missing session", () => {
+    assert.equal(
+      resolveAttachedUserId({
+        sessionUserId: "user-1",
+        sessionEmail: "other@example.ca",
+        guestEmail: "guest@example.ca",
+      }),
+      null
+    );
+    assert.equal(
+      resolveAttachedUserId({
+        sessionUserId: null,
+        sessionEmail: "guest@example.ca",
+        guestEmail: "guest@example.ca",
+      }),
+      null
+    );
+    assert.equal(
+      resolveAttachedUserId({
+        sessionUserId: "user-1",
+        sessionEmail: null,
+        guestEmail: "guest@example.ca",
+      }),
+      null
     );
   });
 });

@@ -10,6 +10,7 @@ import {
   planGroupDashboardRefund,
   resolveLedgerPaymentStatus,
   resolveRefundPaymentStatus,
+  resolveWebhookClaim,
   resolveVoucherDisputeAction,
 } from "@/lib/services/paymentUtils";
 import { deterministicUuid } from "@/lib/security";
@@ -207,7 +208,47 @@ export async function POST(request: NextRequest) {
     }
 
     if (!insertedEvent) {
-      return NextResponse.json({ received: true, duplicate: true });
+      // Audit #2 F6 (Dec 7 B1 residual): a row stuck in "received" past the
+      // reclaim window means the claiming delivery died mid-processing.
+      // Reclaim it atomically (conditional on the stale timestamp, so two
+      // concurrent retries cannot both win) and reprocess; handler branches
+      // are idempotent. Fresh or processed rows stay duplicates.
+      const { data: existingEvent } = await admin
+        .from("square_webhook_events")
+        .select("status, received_at")
+        .eq("event_id", eventId)
+        .maybeSingle();
+      const receivedAtMs = existingEvent?.received_at
+        ? Date.parse(String(existingEvent.received_at))
+        : null;
+      const claim = resolveWebhookClaim({
+        existingStatus: existingEvent?.status
+          ? String(existingEvent.status)
+          : null,
+        receivedAtMs,
+        nowMs: Date.now(),
+      });
+      let reclaimed = false;
+      if (claim === "reclaim-stale-received" && existingEvent?.received_at) {
+        const { data: reclaimRow } = await admin
+          .from("square_webhook_events")
+          .update({ received_at: new Date().toISOString() })
+          .eq("event_id", eventId)
+          .eq("status", "received")
+          .eq("received_at", existingEvent.received_at)
+          .select("event_id")
+          .maybeSingle();
+        reclaimed = Boolean(reclaimRow);
+        if (reclaimed) {
+          logger.warn("Reclaimed stale received webhook event", {
+            eventId,
+            eventType,
+          });
+        }
+      }
+      if (!reclaimed) {
+        return NextResponse.json({ received: true, duplicate: true });
+      }
     }
     claimedEventId = eventId;
 

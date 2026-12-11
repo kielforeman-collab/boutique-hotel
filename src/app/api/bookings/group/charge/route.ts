@@ -22,6 +22,7 @@ import {
   generateConfirmationCode,
   GuestDetailsSchema,
   normalizeGuestEmail,
+  resolveAttachedUserId,
 } from "@/lib/services/guestBookingUtils";
 import {
   claimPromoCodeUsage,
@@ -34,6 +35,7 @@ import {
   allocateGroupPaymentCents,
   generateGroupCode,
   MAX_GROUP_SUITES,
+  validateGroupOccupancy,
   validateGroupRoomIds,
 } from "@/lib/services/groupBookingUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
@@ -138,18 +140,23 @@ export async function POST(request: NextRequest) {
     try {
       const supabase = await createClient();
       const { data } = await supabase.auth.getUser();
-      if (data?.user?.id) userId = data.user.id;
+      userId = resolveAttachedUserId({
+        sessionUserId: data?.user?.id,
+        sessionEmail: data?.user?.email,
+        guestEmail: resolvedEmail,
+      });
     } catch {
       userId = null;
     }
 
-    const dateCheck = parseAndValidateStayDates(checkIn, checkOut);
+    const admin = createAdminClient();
+    const { client: squareClient, config } = await getActiveSquareContext();
+    const dateCheck = parseAndValidateStayDates(checkIn, checkOut, {
+      yesterdayGrace: config.settings.allow_yesterday_checkin_grace,
+    });
     if (!dateCheck.ok) {
       return NextResponse.json({ error: dateCheck.error }, { status: 400 });
     }
-
-    const admin = createAdminClient();
-    const { client: squareClient, config } = await getActiveSquareContext();
     squareClientRef = squareClient;
     idempotencyKeyForRollback = idempotencyKey;
     isLocalFakePayment =
@@ -308,6 +315,25 @@ export async function POST(request: NextRequest) {
 
     await expireStaleBookingHolds();
 
+    // Audit #2 F6 parity: cap active pending holds like single charge, so
+    // one identity cannot park inventory across many group attempts.
+    const holdQuery = admin
+      .from("bookings")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "pending_payment");
+    const { count: activeHoldCount } = userId
+      ? await holdQuery.eq("user_id", userId)
+      : await holdQuery.eq("guest_email", resolvedEmail);
+    if ((activeHoldCount ?? 0) >= 2) {
+      return NextResponse.json(
+        {
+          error:
+            "You already have pending payment holds in progress. Complete or wait for them to expire before starting another.",
+        },
+        { status: 429 }
+      );
+    }
+
     const [roomsRes, revenueConfig, promoRecord] = await Promise.all([
       admin.from("rooms").select("*").in("id", validatedIds.roomIds),
       loadActiveRevenueConfig(),
@@ -368,6 +394,20 @@ export async function POST(request: NextRequest) {
       }
 
       preparedRooms.push(room);
+    }
+
+    // Audit #2 F6 parity: party must fit the suites' combined occupancy.
+    const occupancyCheck = validateGroupOccupancy({
+      adults: guestDetails.adults ?? 2,
+      children: guestDetails.children ?? 0,
+      suites: preparedRooms.map((room) => ({
+        maxAdults: Number(room.max_adults ?? room.capacity ?? 2),
+        maxChildren: Number(room.max_children ?? 0),
+        capacity: Number(room.capacity ?? 2),
+      })),
+    });
+    if (!occupancyCheck.ok) {
+      return NextResponse.json({ error: occupancyCheck.error }, { status: 400 });
     }
 
     const groupPricing = calculateGroupStayPricing(

@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -39,13 +40,52 @@ const TIER_BADGE: Record<VipTier, { label: string; className: string }> = {
 export default function AdminGuestsClient({
   initialGuests,
   currency,
+  kpis,
+  totalMatching,
+  page,
+  totalPages,
+  pageSize,
+  initialQuery,
+  initialTier,
 }: {
   initialGuests: GuestCrmProfile[];
   currency: string;
+  kpis: {
+    totalGuests: number;
+    vipCount: number;
+    returningCount: number;
+    standardCount: number;
+    totalNetSpendCents: number;
+  };
+  totalMatching: number;
+  page: number;
+  totalPages: number;
+  pageSize: number;
+  initialQuery: string;
+  initialTier: "all" | VipTier;
 }) {
+  const router = useRouter();
   const [guests, setGuests] = useState<GuestCrmProfile[]>(initialGuests);
-  const [search, setSearch] = useState("");
-  const [tierFilter, setTierFilter] = useState<"all" | VipTier>("all");
+  const [search, setSearch] = useState(initialQuery);
+  const tierFilter = initialTier;
+
+  // Audit #2 F6: search/tier/pagination are server-side via URL params;
+  // the server returns one page plus KPIs over all guests.
+  const navigate = (next: {
+    q?: string;
+    tier?: "all" | VipTier;
+    page?: number;
+  }) => {
+    const params = new URLSearchParams();
+    const q = (next.q ?? initialQuery).trim();
+    const tier = next.tier ?? initialTier;
+    const targetPage = next.page ?? 1;
+    if (q) params.set("q", q);
+    if (tier !== "all") params.set("tier", tier);
+    if (targetPage > 1) params.set("page", String(targetPage));
+    const qs = params.toString();
+    router.push(qs ? `/admin/guests?${qs}` : "/admin/guests");
+  };
   const [expandedEmail, setExpandedEmail] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [savingEmail, setSavingEmail] = useState<string | null>(null);
@@ -83,37 +123,8 @@ export default function AdminGuestsClient({
     )
   );
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return guests.filter((g) => {
-      if (tierFilter !== "all" && g.vipTier !== tierFilter) return false;
-      if (!q) return true;
-      return (
-        g.fullName.toLowerCase().includes(q) ||
-        g.email.toLowerCase().includes(q) ||
-        g.phone.toLowerCase().includes(q) ||
-        g.preferencesNotes.toLowerCase().includes(q) ||
-        (g.favoriteSuite || "").toLowerCase().includes(q)
-      );
-    });
-  }, [guests, search, tierFilter]);
-
-  const kpis = useMemo(() => {
-    const vipCount = guests.filter((g) => g.vipTier === "vip").length;
-    const returningCount = guests.filter(
-      (g) => g.vipTier === "returning"
-    ).length;
-    const totalNetSpendCents = guests.reduce(
-      (sum, g) => sum + g.lifetimeNetSpendCents,
-      0
-    );
-    return {
-      totalGuests: guests.length,
-      vipCount,
-      returningCount,
-      totalNetSpendCents,
-    };
-  }, [guests]);
+  // Server already applied search/tier/pagination to this page.
+  const filtered = guests;
 
   const handleSaveGuest = (email: string) => {
     const draft = drafts[email];
@@ -351,7 +362,13 @@ export default function AdminGuestsClient({
 
       {/* Search & VIP Tier Filter Pills */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-        <div className="relative flex-1 max-w-md">
+        <form
+          className="relative flex-1 max-w-md"
+          onSubmit={(e) => {
+            e.preventDefault();
+            navigate({ q: search, page: 1 });
+          }}
+        >
           <Search className="h-4 w-4 text-outline absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -360,12 +377,12 @@ export default function AdminGuestsClient({
             placeholder="Search by guest name, email, suite, or notes..."
             className="w-full pl-10 pr-4 py-2.5 rounded-full border border-outline-variant bg-surface-container-lowest font-body text-body-sm text-on-surface focus:outline-none focus:border-primary"
           />
-        </div>
+        </form>
 
         <div className="flex flex-wrap gap-2">
           {(
             [
-              { key: "all", label: `All (${guests.length})` },
+              { key: "all", label: `All (${kpis.totalGuests})` },
               { key: "vip", label: `VIP (${kpis.vipCount})` },
               {
                 key: "returning",
@@ -373,14 +390,14 @@ export default function AdminGuestsClient({
               },
               {
                 key: "standard",
-                label: `Standard (${guests.length - kpis.vipCount - kpis.returningCount})`,
+                label: `Standard (${kpis.standardCount})`,
               },
             ] as const
           ).map((tab) => (
             <button
               key={tab.key}
               type="button"
-              onClick={() => setTierFilter(tab.key)}
+              onClick={() => navigate({ tier: tab.key, page: 1 })}
               className={`px-4 py-1.5 rounded-full font-label text-label-sm uppercase transition-colors ${
                 tierFilter === tab.key
                   ? "bg-primary text-on-primary"
@@ -641,6 +658,40 @@ export default function AdminGuestsClient({
           })
         )}
       </div>
+
+      {/* Server-side pagination (audit #2 F6) */}
+      {totalMatching > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="font-body text-xs text-on-surface-variant tabular-nums">
+            Showing {(page - 1) * pageSize + 1}–
+            {Math.min(page * pageSize, totalMatching)} of {totalMatching}{" "}
+            guests
+          </p>
+          {totalPages > 1 && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => navigate({ page: page - 1 })}
+                className="px-4 py-1.5 rounded-full bg-surface-container-lowest border border-outline-variant font-label text-label-sm uppercase text-on-surface-variant hover:text-primary transition-colors disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="font-body text-xs text-on-surface-variant tabular-nums">
+                Page {page} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => navigate({ page: page + 1 })}
+                className="px-4 py-1.5 rounded-full bg-surface-container-lowest border border-outline-variant font-label text-label-sm uppercase text-on-surface-variant hover:text-primary transition-colors disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

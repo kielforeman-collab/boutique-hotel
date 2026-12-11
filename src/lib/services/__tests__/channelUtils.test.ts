@@ -6,6 +6,7 @@ import {
   generateRoomIcalFeed,
   isPrivateOrReservedIp,
   parseIcalEvents,
+  resolveCronAuthMode,
   validateExternalIcalUrl,
 } from "../channelUtils.ts";
 import { DEFAULT_HOTEL_SETTINGS } from "../../types/payments.ts";
@@ -134,5 +135,19 @@ describe("channelUtils", () => {
     assert.match(ariXml, /<Occupancy>3<\/Occupancy>/);
     assert.match(ariXml, /<MinStay>2<\/MinStay>/);
     assert.match(ariXml, /currency="CAD"/);
+  });
+});
+
+describe("resolveCronAuthMode (audit #2 F6 cron dual-credential)", () => {
+  it("makes CRON_SECRET the sole credential when configured", () => {
+    assert.equal(resolveCronAuthMode("s3cret"), "env-secret");
+    assert.equal(resolveCronAuthMode("  s3cret  "), "env-secret");
+  });
+
+  it("falls back to the Vault token only when CRON_SECRET is unset/blank", () => {
+    assert.equal(resolveCronAuthMode(undefined), "vault-token");
+    assert.equal(resolveCronAuthMode(null), "vault-token");
+    assert.equal(resolveCronAuthMode(""), "vault-token");
+    assert.equal(resolveCronAuthMode("   "), "vault-token");
   });
 });

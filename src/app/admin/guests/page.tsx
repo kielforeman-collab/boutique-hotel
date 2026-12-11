@@ -4,6 +4,7 @@ import { createAdminClient } from "@/utils/supabase/admin";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import {
   aggregateGuestCrmProfiles,
+  queryGuestCrmProfiles,
   type RawCrmBooking,
 } from "@/lib/services/guestCrmUtils";
 import AdminGuestsClient from "@/components/admin/AdminGuestsClient";
@@ -29,7 +30,12 @@ function getTodayInTimezone(timezone: string): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export default async function AdminGuestsPage() {
+export default async function AdminGuestsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; tier?: string; page?: string }>;
+}) {
+  const params = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
@@ -103,10 +109,33 @@ export default async function AdminGuestsPage() {
     todayStr,
   });
 
+  // Audit #2 F6: search/tier/pagination server-side — the browser gets one
+  // page of aggregated profiles plus KPIs, not every guest.
+  const tier =
+    params.tier === "vip" ||
+    params.tier === "returning" ||
+    params.tier === "standard"
+      ? params.tier
+      : "all";
+  const query = (params.q ?? "").slice(0, 120);
+  const result = queryGuestCrmProfiles(guests, {
+    query,
+    tier,
+    page: Number(params.page ?? 1) || 1,
+    pageSize: 25,
+  });
+
   return (
     <AdminGuestsClient
-      initialGuests={guests}
+      initialGuests={result.pageGuests}
       currency={settings.currency || "CAD"}
+      kpis={result.kpis}
+      totalMatching={result.totalMatching}
+      page={result.page}
+      totalPages={result.totalPages}
+      pageSize={result.pageSize}
+      initialQuery={query}
+      initialTier={tier}
     />
   );
 }
