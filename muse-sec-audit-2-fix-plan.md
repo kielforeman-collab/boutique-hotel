@@ -17,7 +17,7 @@ Kiel is testing locally and not on Vercel right now, so nothing here is on fire;
 
 ## Decisions needed from Kiel (summary)
 
-Nothing in **F1–F3** is blocked. Answering these 4 items unblocks **F4–F6**:
+**Decided Dec 11, 2026 (voice call): D1–D4 take the recommended defaults; D5 becomes a configurable option** (admin setting, default on) instead of hardcoded keep/remove. Nothing in F1–F6 is decision-blocked anymore.
 
 | # | Phase | Question | Recommended default |
 |---|---|---|---|
@@ -25,7 +25,7 @@ Nothing in **F1–F3** is blocked. Answering these 4 items unblocks **F4–F6**:
 | D2 | F4 (B3) | Should one group checkout consume **1** `max_uses` or **1 per suite**? | **1** `max_uses` per group checkout |
 | D3 | F5 (B8) | Waitlist signup: require **double opt-in** confirmation email, or rely on indistinguishable response + signed **unsubscribe link**? | Indistinguishable response + signed unsubscribe link first; double opt-in optional |
 | D4 | F5 (B9) | Shared rate-limit store: **Postgres table via Supabase** (zero new vendor, works in Local Dev Mode) or **Upstash Redis**? | **Postgres table** (atomic upsert RPC + cron purge) |
-| D5 | F6 (B8-Dec7) | Yesterday check-in grace window: keep intentional (late-night timezone check-ins) or remove? | Keep intentional if Vancouver late-night arrivals are common; document explicitly |
+| D5 | F6 (B8-Dec7) | Yesterday check-in grace window: keep intentional (late-night timezone check-ins) or remove? | **DECIDED: make it an admin option** (setting in hotel_settings, default on) — neither hardcoded keep nor remove |
 
 ---
 
@@ -131,9 +131,9 @@ Size: 1 migration + ~6 files + tests. Risk: low–medium.
 
 ---
 
-## Phase F4 — Promo semantics & atomic cap (B3 + Dec 7 B4 residual) — DECISION-GATED (D1, D2)
+## Phase F4 — Promo semantics & atomic cap (B3 + Dec 7 B4 residual)
 
-Blocked on Kiel's D1/D2 call above.
+D1/D2 decided Dec 11: promo once per group order, 1 `max_uses` per group checkout.
 
 - **Pricing & allocation (`src/app/api/bookings/group/quote/route.ts`, `src/app/api/bookings/group/charge/route.ts`):**
   - Assuming recommended default (once per group order): compute fixed-amount promo discount once at the group level and allocate penny-exact across suites (mirroring `allocateGroupPaymentCents`), keeping quote and charge 100% consistent.
@@ -151,7 +151,9 @@ Size: 1 migration + ~4 files + tests. Risk: medium (pricing math).
 
 ---
 
-## Phase F5 — Abuse surface & shared rate limiting (B8, B9 + related lows) — DECISION-GATED (D3, D4)
+## Phase F5 — Abuse surface & shared rate limiting (B8, B9 + related lows)
+
+D3/D4 decided Dec 11: indistinguishable response + signed unsubscribe (no double opt-in), Postgres rate-limit store.
 
 Largest phase; split into **F5a (B9 shared rate limiter)** and **F5b (B8 waitlist + messaging/pre-checkin lows)** so each PR stays reviewable.
 
@@ -190,7 +192,7 @@ Opportunistic cleanup, one PR, each item small and independent:
 - **CRM data volume (`src/app/admin/guests/page.tsx`):** Move aggregation/search/pagination server-side instead of shipping up to 2,000 bookings + 1,000 profiles to the browser.
 - **Group charge remaining parity lows (`src/app/api/bookings/group/charge/route.ts`):** Add pending-hold cap, per-suite occupancy validation, and require session `userId` email match (same as single charge).
 - **CSP & config hygiene (`next.config.ts`):** Document Square Web Payments SDK `unsafe-inline` requirement (or migrate to nonces if feasible); remove stale `@radix-ui/*` entries from `optimizePackageImports`.
-- **Yesterday check-in grace (D5 / Dec 7 B8):** Keep + document as intentional or remove per Kiel's call.
+- **Yesterday check-in grace (D5 / Dec 7 B8):** Make it a configurable admin option (hotel_settings toggle, default on) per Kiel's Dec 11 call; document the setting.
 - **Legacy UUID-prefix lookup (Dec 7 A10 residual):** Skip until live DB confirms zero code-less legacy bookings.
 
 ---
@@ -211,7 +213,7 @@ Opportunistic cleanup, one PR, each item small and independent:
 
 ## Suggested execution order
 
-**F1** → **F2** → **F3** → **F4** *(after D1/D2)* → **F5a / F5b** *(after D3/D4)* → **F6**.
+**F1** → **F2** → **F3** → **F4** → **F5a / F5b** → **F6**. (All decisions D1–D5 settled Dec 11.)
 
 - **F1** alone eliminates the critical, both highs, and the newly discovered group-booking webhook bug.
 - **F2 + F3** harden all money-movement and voucher integrity paths with zero external dependencies.
