@@ -2,7 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { checkRateLimit } from "@/lib/security";
 import { ValidateGiftVoucherSchema } from "@/lib/types/vouchers";
 import { lookupGiftVoucherByCode } from "@/lib/services/voucherService";
-import { evaluateGiftVoucherApplication } from "@/lib/services/voucherUtils";
+import {
+  evaluateGiftVoucherApplication,
+  publicVoucherValidationError,
+} from "@/lib/services/voucherUtils";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { logger } from "@/lib/logger";
 
@@ -53,8 +56,10 @@ export async function POST(request: NextRequest) {
     });
 
     if (!evaluation.valid) {
+      // Audit #2 B4: one identical response for every invalid state so this
+      // public endpoint cannot be used to enumerate live voucher codes.
       return NextResponse.json(
-        { valid: false, error: evaluation.error || "Invalid gift voucher." },
+        { valid: false, error: publicVoucherValidationError(evaluation) },
         { status: 400 }
       );
     }

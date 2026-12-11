@@ -497,7 +497,7 @@ export default function GiftCardPurchaseClient({
                   How Redemption Works
                 </p>
                 <p>
-                  Enter the unique <code className="font-mono">GIFT-PS-XXXXXX</code>{" "}
+                  Enter the unique <code className="font-mono">GIFT-PS-XXXXXXXXXX</code>{" "}
                   code at suite checkout. Partial balances stay saved on the
                   voucher, and eligible cancellations automatically restore
                   credit back to the certificate.

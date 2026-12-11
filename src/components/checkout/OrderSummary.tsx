@@ -198,7 +198,7 @@ export function OrderSummary({
                 onChange={(e) =>
                   setVoucherInput(e.target.value.toUpperCase())
                 }
-                placeholder="e.g. GIFT-PS-XXXXXX"
+                placeholder="e.g. GIFT-PS-XXXXXXXXXX"
                 maxLength={32}
                 className="flex-1 min-w-0 rounded-sm border border-outline-variant bg-surface-bright px-3 py-2 font-label text-label-sm uppercase text-on-surface placeholder:text-outline focus:outline-none focus:border-primary"
               />
