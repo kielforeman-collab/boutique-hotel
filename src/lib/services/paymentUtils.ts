@@ -423,3 +423,153 @@ export function planGroupDashboardRefund(params: {
       amountCents: a.allocatedCents,
     }));
 }
+
+// ---------------------------------------------------------------------------
+// Audit #2 F2 — group charge idempotency (B1), failure compensation (B1/B2),
+// client key rotation (B6)
+// ---------------------------------------------------------------------------
+
+export interface ExistingGroupPaymentRow {
+  booking_id: string | number;
+  status: string;
+}
+
+export interface ExistingGroupBooking {
+  user_id?: string | number | null;
+  guest_email?: string | null;
+}
+
+export type GroupChargeIdempotencyDecision =
+  | { kind: "proceed"; staleRowBookingIds: string[] }
+  | { kind: "reject-foreign" }
+  | { kind: "reject-pending" }
+  | { kind: "replay-completed" };
+
+const GROUP_TERMINAL_FAILURE_STATUSES = new Set([
+  "failed",
+  "canceled",
+  "refunded",
+]);
+
+/**
+ * Decides what a group charge with a previously-seen idempotency key
+ * should do (audit #2 B1: group charge had no pre-check at all, so a
+ * retry created fresh holds and re-charged). Replay is scoped to the
+ * group owner (signed-in user id or guest email), mirroring
+ * resolveChargeIdempotency. Rows left failed/canceled/refunded by a
+ * compensated attempt fall through to a fresh charge; the caller deletes
+ * those stale rows first so the per-leg unique keys can be reused.
+ */
+export function resolveGroupChargeIdempotency(params: {
+  existingRows: ExistingGroupPaymentRow[];
+  existingBookings: ExistingGroupBooking[];
+  requesterUserId: string | null | undefined;
+  requesterEmail: string;
+}): GroupChargeIdempotencyDecision {
+  const { existingRows, existingBookings } = params;
+  if (existingRows.length === 0) {
+    return { kind: "proceed", staleRowBookingIds: [] };
+  }
+
+  const ownerMatches = existingBookings.some((booking) => {
+    const userMatch = Boolean(
+      params.requesterUserId &&
+        booking.user_id &&
+        String(booking.user_id) === params.requesterUserId
+    );
+    const emailMatch = Boolean(
+      booking.guest_email &&
+        normalizeGuestEmail(String(booking.guest_email)) ===
+          normalizeGuestEmail(params.requesterEmail)
+    );
+    return userMatch || emailMatch;
+  });
+
+  if (existingBookings.length === 0 || !ownerMatches) {
+    return { kind: "reject-foreign" };
+  }
+
+  if (existingRows.some((row) => row.status === "pending")) {
+    return { kind: "reject-pending" };
+  }
+
+  if (
+    existingRows.every((row) =>
+      GROUP_TERMINAL_FAILURE_STATUSES.has(row.status)
+    )
+  ) {
+    return {
+      kind: "proceed",
+      staleRowBookingIds: existingRows.map((row) => String(row.booking_id)),
+    };
+  }
+
+  // Completed / partially_refunded mix with nothing pending: the group
+  // was charged; replay it instead of charging again.
+  return { kind: "replay-completed" };
+}
+
+export type GroupChargeCompensation =
+  | "mark-failed"
+  | "refund-then-mark-failed"
+  | "needs-recovery";
+
+/**
+ * Post-failure compensation for group charge (audit #2 B1: the catch
+ * block marked bookings failed even after Square captured, keeping the
+ * guest's money with no stay and no refund). Before capture, failing the
+ * holds is enough. After capture, refund first and only mark failed once
+ * the refund lands; if the refund itself fails, park the group in
+ * needs_recovery for admin follow-up instead of abandoning the payment.
+ */
+export function planGroupChargeCompensation(params: {
+  capturedSquarePaymentId: string | null | undefined;
+  compensatingRefundSucceeded?: boolean | null;
+}): GroupChargeCompensation {
+  if (!params.capturedSquarePaymentId) {
+    return "mark-failed";
+  }
+  if (params.compensatingRefundSucceeded == null) {
+    return "refund-then-mark-failed";
+  }
+  return params.compensatingRefundSucceeded
+    ? "mark-failed"
+    : "needs-recovery";
+}
+
+/**
+ * Single-charge voucher-leg ledger failure (audit #2 B2): the voucher was
+ * already redeemed but its ledger row could not be written. Never report
+ * success — restore the voucher and fail the request so the guest can
+ * retry with the same idempotency key.
+ */
+export function resolveVoucherLedgerFailure(params: {
+  redeemedVoucherCents: number;
+}): { restoreVoucher: boolean; statusCode: 500 } {
+  return {
+    restoreVoucher: params.redeemedVoucherCents > 0,
+    statusCode: 500,
+  };
+}
+
+/**
+ * Client idempotency-key rotation (audit #2 B6: clients rotated the key
+ * after any failure, including post-capture ambiguity, so a retry
+ * double-charged instead of hitting server-side idempotency). Retain the
+ * key across ambiguous failures (network, timeout, 5xx, 409-pending,
+ * 429); rotate only on success, cart/amount change, a definitive
+ * pre-capture decline/validation error (400/402), or when the server
+ * explicitly flags the key as burned (canRotateKey, e.g. foreign replay).
+ */
+export function shouldRotateIdempotencyKey(params: {
+  succeeded?: boolean;
+  cartChanged?: boolean;
+  status?: number | null;
+  errorCode?: string | null;
+  canRotateKey?: boolean | null;
+}): boolean {
+  if (params.succeeded || params.cartChanged || params.canRotateKey) {
+    return true;
+  }
+  return params.status === 400 || params.status === 402;
+}

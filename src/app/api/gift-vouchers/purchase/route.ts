@@ -82,6 +82,7 @@ export async function POST(request: NextRequest) {
         {
           error:
             "This purchase reference has already been used. Please refresh and try again.",
+          canRotateKey: true,
         },
         { status: 409 }
       );
@@ -92,6 +93,7 @@ export async function POST(request: NextRequest) {
         {
           error:
             "This purchase reference was created for a different amount. Please refresh and try again.",
+          canRotateKey: true,
         },
         { status: 409 }
       );

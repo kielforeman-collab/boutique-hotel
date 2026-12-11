@@ -6,11 +6,10 @@ import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { isLocalDevMode } from "@/lib/localDevMode";
 import {
-  bigIntToNumber,
   formatSquareError,
   getActiveSquareContext,
 } from "@/lib/square";
-import { checkRateLimit } from "@/lib/security";
+import { checkRateLimit, deterministicUuid } from "@/lib/security";
 import { signGuestBookingToken } from "@/lib/guestToken";
 import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import {
@@ -36,6 +35,11 @@ import {
   validateGroupRoomIds,
 } from "@/lib/services/groupBookingUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
+import {
+  planGroupChargeCompensation,
+  resolveGroupChargeIdempotency,
+  verifySquarePaymentAmount,
+} from "@/lib/services/paymentUtils";
 import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
@@ -64,6 +68,16 @@ function getClientIp(request: NextRequest): string {
 export async function POST(request: NextRequest) {
   let createdGroupId: string | null = null;
   let createdBookingIds: string[] = [];
+  // Audit #2 B1: once Square captures, failures must refund or park in
+  // needs_recovery — never mark failed and keep the guest's money.
+  let capturedSquarePaymentId: string | null = null;
+  let capturedAmountCents = 0;
+  let capturedCurrency = "CAD";
+  let isLocalFakePayment = false;
+  let squareClientRef: Awaited<
+    ReturnType<typeof getActiveSquareContext>
+  >["client"] | null = null;
+  let idempotencyKeyForRollback = "";
 
   try {
     const body = await request.json();
@@ -133,8 +147,165 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: dateCheck.error }, { status: 400 });
     }
 
-    await expireStaleBookingHolds();
     const admin = createAdminClient();
+    const { client: squareClient, config } = await getActiveSquareContext();
+    squareClientRef = squareClient;
+    idempotencyKeyForRollback = idempotencyKey;
+    isLocalFakePayment =
+      isLocalDevMode() && sourceId.startsWith("local-dev-");
+
+    if (!isLocalFakePayment && !config.settings.enable_web_payments_sdk) {
+      return NextResponse.json(
+        { error: "Embedded card payments are currently disabled." },
+        { status: 400 }
+      );
+    }
+
+    // Audit #2 B1: idempotency pre-check before creating holds, scoped
+    // strictly to the requesting user/email (mirrors single charge).
+    const { data: legZeroRow } = await admin
+      .from("booking_payments")
+      .select("id, booking_id, status")
+      .eq("idempotency_key", `${idempotencyKey}:0`)
+      .maybeSingle();
+
+    if (legZeroRow) {
+      const { data: legZeroBooking } = await admin
+        .from("bookings")
+        .select("id, booking_group_id, user_id, guest_email")
+        .eq("id", legZeroRow.booking_id)
+        .maybeSingle();
+      const existingGroupId = legZeroBooking?.booking_group_id
+        ? String(legZeroBooking.booking_group_id)
+        : null;
+
+      const [{ data: groupRow }, { data: siblingBookings }] =
+        await Promise.all([
+          existingGroupId
+            ? admin
+                .from("booking_groups")
+                .select("*")
+                .eq("id", existingGroupId)
+                .maybeSingle()
+            : Promise.resolve({ data: null }),
+          existingGroupId
+            ? admin
+                .from("bookings")
+                .select(
+                  "id, room_id, user_id, guest_email, confirmation_code, amount_total_cents"
+                )
+                .eq("booking_group_id", existingGroupId)
+            : Promise.resolve({ data: [] }),
+        ]);
+
+      const siblingIds = (siblingBookings ?? []).map((b) => String(b.id));
+      const { data: siblingPayments } = siblingIds.length
+        ? await admin
+            .from("booking_payments")
+            .select("id, booking_id, status, amount_cents, receipt_url")
+            .in("booking_id", siblingIds)
+            .like("idempotency_key", `${idempotencyKey}:%`)
+        : { data: [] };
+
+      const decision = resolveGroupChargeIdempotency({
+        existingRows: siblingPayments ?? [],
+        existingBookings: siblingBookings ?? [],
+        requesterUserId: userId,
+        requesterEmail: resolvedEmail,
+      });
+
+      if (decision.kind === "reject-foreign") {
+        return NextResponse.json(
+          {
+            error:
+              "This payment reference belongs to another session. Please refresh and try again.",
+            canRotateKey: true,
+          },
+          { status: 409 }
+        );
+      }
+
+      if (decision.kind === "reject-pending") {
+        return NextResponse.json(
+          {
+            error:
+              "This payment is still processing. Please wait a few seconds before retrying.",
+          },
+          { status: 409 }
+        );
+      }
+
+      if (decision.kind === "replay-completed" && groupRow) {
+        // Repair a group left un-confirmed by a crash after capture.
+        if (groupRow.status !== "confirmed") {
+          await admin
+            .from("booking_groups")
+            .update({
+              status: "confirmed",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", existingGroupId);
+        }
+        const roomIdsForNames = (siblingBookings ?? []).map((b) =>
+          String(b.room_id)
+        );
+        const { data: roomRows } = await admin
+          .from("rooms")
+          .select("id, name")
+          .in("id", roomIdsForNames);
+        const roomNameById = new Map(
+          (roomRows ?? []).map((r) => [String(r.id), String(r.name)])
+        );
+        const paidByBooking = new Map<string, number>();
+        for (const p of siblingPayments ?? []) {
+          paidByBooking.set(
+            String(p.booking_id),
+            (paidByBooking.get(String(p.booking_id)) ?? 0) +
+              Number(p.amount_cents || 0)
+          );
+        }
+        return NextResponse.json({
+          success: true,
+          groupId: existingGroupId,
+          groupCode: groupRow.group_code,
+          checkIn: groupRow.check_in,
+          checkOut: groupRow.check_out,
+          nights: groupRow.nights,
+          currency: groupRow.currency,
+          groupTotalCents: groupRow.total_cents,
+          groupPaidCents: [...paidByBooking.values()].reduce(
+            (sum, cents) => sum + cents,
+            0
+          ),
+          receiptUrl: siblingPayments?.[0]?.receipt_url ?? null,
+          bookings: (siblingBookings ?? []).map((b) => ({
+            id: String(b.id),
+            roomId: String(b.room_id),
+            roomName: roomNameById.get(String(b.room_id)) ?? "Suite",
+            confirmationCode: b.confirmation_code,
+            guestToken: signGuestBookingToken({
+              bookingId: String(b.id),
+              guestEmail: String(b.guest_email || resolvedEmail),
+            }),
+            amountTotalCents: b.amount_total_cents,
+            amountPaidCents: paidByBooking.get(String(b.id)) ?? 0,
+          })),
+        });
+      }
+
+      if (decision.kind === "proceed" && decision.staleRowBookingIds.length) {
+        // Clear compensated/failed leg rows so their unique keys can be
+        // reused by this fresh attempt. The failed bookings/group remain
+        // as the audit trail.
+        await admin
+          .from("booking_payments")
+          .delete()
+          .in("booking_id", decision.staleRowBookingIds)
+          .like("idempotency_key", `${idempotencyKey}:%`);
+      }
+    }
+
+    await expireStaleBookingHolds();
 
     const [roomsRes, revenueConfig, promoRecord] = await Promise.all([
       admin.from("rooms").select("*").in("id", validatedIds.roomIds),
@@ -149,7 +320,6 @@ export async function POST(request: NextRequest) {
       ])
     );
 
-    const { client: squareClient, config } = await getActiveSquareContext();
     const holdExpiresAt = new Date(
       Date.now() + config.settings.hold_ttl_minutes * 60 * 1000
     ).toISOString();
@@ -359,7 +529,31 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 2. Process a single Square payment for the combined group charge
+    // 2. Pending ledger rows BEFORE capture (audit #2 B1): the Square
+    // webhook always has rows to reconcile if we crash post-capture, and
+    // the idempotency pre-check above can see this attempt. Checked
+    // inserts (B2) — a failed row aborts before any money moves.
+    const paymentKind = paymentPlan === "full" ? "full" : "deposit";
+    for (const [idx, suite] of preparedSuites.entries()) {
+      const { error: pendingErr } = await admin
+        .from("booking_payments")
+        .insert({
+          booking_id: createdBookingIds[idx],
+          kind: paymentKind,
+          method: "square_web",
+          status: "pending",
+          currency,
+          amount_cents: suite.pricing.chargeNowCents,
+          idempotency_key: `${idempotencyKey}:${idx}`,
+        });
+      if (pendingErr) {
+        throw new Error(
+          pendingErr.message || "Could not initialize group payment ledger."
+        );
+      }
+    }
+
+    // 3. Process a single Square payment for the combined group charge
     let squarePaymentId: string | null = null;
     let squareOrderId: string | null = null;
     let receiptUrl: string | null = null;
@@ -367,7 +561,7 @@ export async function POST(request: NextRequest) {
     let cardLast4 = "0000";
     let paidCentsActual = groupChargeNowCents;
 
-    if (isLocalDevMode() && sourceId.startsWith("local-dev-")) {
+    if (isLocalFakePayment) {
       squarePaymentId = `local_sq_grp_${idempotencyKey.slice(0, 12)}`;
       cardBrand = "VISA";
       cardLast4 = "1111";
@@ -398,16 +592,42 @@ export async function POST(request: NextRequest) {
         throw new Error("Square did not complete the group stay payment.");
       }
 
+      // From here on, money has moved: record capture BEFORE any further
+      // validation so the catch block refunds instead of abandoning it.
+      capturedSquarePaymentId = sqPayment.id ?? null;
+      capturedAmountCents = groupChargeNowCents;
+      capturedCurrency = currency;
+
+      const verification = verifySquarePaymentAmount({
+        amountMoney: sqPayment.amountMoney,
+        expectedAmountCents: groupChargeNowCents,
+        expectedCurrency: currency,
+      });
+      if (!verification.ok) {
+        logger.error("Group Square amount verification failed", {
+          reason: verification.reason,
+          groupId: createdGroupId,
+          squarePaymentId: sqPayment.id ?? null,
+          expectedAmountCents: groupChargeNowCents,
+          expectedCurrency: currency,
+        });
+        throw new Error(
+          "Payment amount could not be verified. The charge will be refunded automatically."
+        );
+      }
+
       squarePaymentId = sqPayment.id ?? null;
       squareOrderId = sqPayment.orderId ?? null;
       receiptUrl = sqPayment.receiptUrl ?? null;
       cardBrand = sqPayment.cardDetails?.card?.cardBrand ?? "CARD";
       cardLast4 = sqPayment.cardDetails?.card?.last4 ?? "";
-      paidCentsActual =
-        bigIntToNumber(sqPayment.amountMoney?.amount) || groupChargeNowCents;
+      paidCentsActual = groupChargeNowCents;
     }
 
-    // 3. Allocate payment penny-for-penny across each suite's booking_payments ledger
+    // 4. Allocate payment penny-for-penny across each suite's ledger row.
+    // Checked updates (audit #2 B2): any failure throws into the
+    // post-capture compensation path — never confirm a group whose
+    // ledger write failed.
     const allocations = allocateGroupPaymentCents(
       preparedSuites.map((s, idx) => ({
         id: createdBookingIds[idx],
@@ -416,31 +636,34 @@ export async function POST(request: NextRequest) {
       paidCentsActual
     );
 
-    const paymentKind = paymentPlan === "full" ? "full" : "deposit";
     const paidNowIso = new Date().toISOString();
 
-    await Promise.all(
-      allocations.map(async (alloc, idx) => {
-        await admin.from("booking_payments").insert({
-          booking_id: alloc.id,
-          kind: paymentKind,
-          method: "square_web",
+    for (const [idx, alloc] of allocations.entries()) {
+      const { error: ledgerErr } = await admin
+        .from("booking_payments")
+        .update({
           status: "completed",
-          currency,
           amount_cents: alloc.allocatedCents,
-          idempotency_key: `${idempotencyKey}:${idx}`,
           square_payment_id: squarePaymentId,
           square_order_id: squareOrderId,
-          square_receipt_url: receiptUrl,
+          receipt_url: receiptUrl,
           card_brand: cardBrand,
           card_last_4: cardLast4,
           paid_at: paidNowIso,
-        });
-        await recomputeBookingRollup(alloc.id);
-      })
-    );
+          updated_at: paidNowIso,
+        })
+        .eq("idempotency_key", `${idempotencyKey}:${idx}`);
+      if (ledgerErr) {
+        throw new Error(
+          ledgerErr.message || "Could not finalize group payment ledger."
+        );
+      }
+    }
+    for (const alloc of allocations) {
+      await recomputeBookingRollup(alloc.id);
+    }
 
-    await admin
+    const { error: groupErr } = await admin
       .from("booking_groups")
       .update({
         status: "confirmed",
@@ -448,6 +671,9 @@ export async function POST(request: NextRequest) {
         updated_at: new Date().toISOString(),
       })
       .eq("id", createdGroupId);
+    if (groupErr) {
+      throw new Error(groupErr.message || "Could not confirm booking group.");
+    }
 
     revalidatePath("/admin/bookings");
     revalidatePath("/admin/calendar");
@@ -486,26 +712,102 @@ export async function POST(request: NextRequest) {
       bookings: responseBookings,
     });
   } catch (err) {
-    // Roll back any pending holds if Square charge failed
+    // Audit #2 B1 compensation: before capture, failing the holds is
+    // enough; after capture, refund first and only mark failed once the
+    // refund lands — if the refund fails, park in needs_recovery so the
+    // guest's payment is never silently abandoned.
     if (createdGroupId || createdBookingIds.length > 0) {
       const admin = createAdminClient();
       const nowIso = new Date().toISOString();
-      if (createdBookingIds.length > 0) {
-        await admin
-          .from("bookings")
-          .update({
-            status: "failed",
-            payment_status: "failed",
-            expires_at: null,
-            updated_at: nowIso,
-          })
-          .in("id", createdBookingIds);
+
+      let compensation = planGroupChargeCompensation({
+        capturedSquarePaymentId,
+      });
+
+      if (compensation === "refund-then-mark-failed") {
+        let refundSucceeded = isLocalFakePayment;
+        if (!isLocalFakePayment && squareClientRef && capturedSquarePaymentId) {
+          try {
+            const refundRes = await squareClientRef.refunds.refundPayment({
+              idempotencyKey: deterministicUuid(
+                "group-charge-rollback:" + idempotencyKeyForRollback
+              ),
+              paymentId: capturedSquarePaymentId,
+              amountMoney: {
+                amount: BigInt(capturedAmountCents),
+                currency: capturedCurrency as Square.Currency,
+              },
+              reason: "Group reservation could not be completed",
+            });
+            refundSucceeded = Boolean(refundRes.refund?.id);
+          } catch (refundErr) {
+            logger.error("Group charge compensating refund failed", {
+              groupId: createdGroupId,
+              squarePaymentId: capturedSquarePaymentId,
+              error: refundErr,
+            });
+            refundSucceeded = false;
+          }
+        }
+        compensation = planGroupChargeCompensation({
+          capturedSquarePaymentId,
+          compensatingRefundSucceeded: refundSucceeded,
+        });
       }
-      if (createdGroupId) {
-        await admin
-          .from("booking_groups")
-          .update({ status: "failed", updated_at: nowIso })
-          .eq("id", createdGroupId);
+
+      if (compensation === "needs-recovery") {
+        logger.error(
+          "Group charge captured but compensation failed — needs recovery",
+          {
+            groupId: createdGroupId,
+            bookingIds: createdBookingIds,
+            squarePaymentId: capturedSquarePaymentId,
+            amountCents: capturedAmountCents,
+            currency: capturedCurrency,
+          }
+        );
+        if (createdBookingIds.length > 0) {
+          await admin
+            .from("bookings")
+            .update({ expires_at: null, updated_at: nowIso })
+            .in("id", createdBookingIds);
+        }
+        if (createdGroupId) {
+          await admin
+            .from("booking_groups")
+            .update({
+              status: "needs_recovery",
+              square_payment_id: capturedSquarePaymentId,
+              updated_at: nowIso,
+            })
+            .eq("id", createdGroupId);
+        }
+      } else {
+        if (createdBookingIds.length > 0) {
+          await admin
+            .from("booking_payments")
+            .update({
+              status: capturedSquarePaymentId ? "refunded" : "failed",
+              updated_at: nowIso,
+            })
+            .in("booking_id", createdBookingIds)
+            .like("idempotency_key", `${idempotencyKeyForRollback}:%`);
+          await admin
+            .from("bookings")
+            .update({
+              status: "failed",
+              payment_status: "failed",
+              expires_at: null,
+              updated_at: nowIso,
+            })
+            .in("id", createdBookingIds);
+        }
+        if (createdGroupId) {
+          await admin
+            .from("booking_groups")
+            .update({ status: "failed", updated_at: nowIso })
+            .eq("id", createdGroupId);
+        }
       }
     }
 
