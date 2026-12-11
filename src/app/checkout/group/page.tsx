@@ -23,6 +23,7 @@ import { useStayCart } from "@/components/cart/StayCartContext";
 import { formatCurrency } from "@/lib/utils";
 import type { ActiveSquarePublicConfig, PaymentPlan } from "@/lib/types/payments";
 import type { RatePlanKey } from "@/lib/services/ratePlanUtils";
+import { logger } from "@/lib/logger";
 
 interface GroupSuiteQuote {
   roomId: string;
@@ -246,7 +247,7 @@ export default function GroupCheckoutPage() {
         cardRef.current = card;
         setSquareReady(true);
       } catch (err) {
-        console.warn("Square group card mount error:", err);
+        logger.warn("Square group card mount error", { error: err });
       }
     }
 

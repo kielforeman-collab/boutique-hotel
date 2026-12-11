@@ -4,6 +4,7 @@ import { ValidateGiftVoucherSchema } from "@/lib/types/vouchers";
 import { lookupGiftVoucherByCode } from "@/lib/services/voucherService";
 import { evaluateGiftVoucherApplication } from "@/lib/services/voucherUtils";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
       coversFullCharge: evaluation.coversFullCharge,
     });
   } catch (err) {
-    console.error("Gift voucher validate error:", err);
+    logger.error("Gift voucher validate error", { error: err });
     return NextResponse.json(
       { error: "Could not validate gift voucher right now." },
       { status: 500 }

@@ -14,6 +14,7 @@ import {
   type RoomImageCategory,
   type RoomImageRecord,
 } from "@/lib/types/rooms";
+import { logger } from "@/lib/logger";
 
 const ALLOWED_IMAGE_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -567,7 +568,7 @@ export async function deleteAdminRoomImage(input: {
         .from("room-images")
         .remove([storagePath])
         .catch((err: unknown) => {
-          console.warn("Room image storage cleanup failed:", err);
+          logger.warn("Room image storage cleanup failed", { error: err });
         });
     }
 
@@ -641,7 +642,7 @@ export async function deleteAdminRoom(roomId: string) {
         .from("room-images")
         .remove(storagePaths)
         .catch((err: unknown) => {
-          console.warn("Room images storage cleanup failed:", err);
+          logger.warn("Room images storage cleanup failed", { error: err });
         });
     }
 

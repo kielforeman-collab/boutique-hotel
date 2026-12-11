@@ -6,6 +6,7 @@ import { formatSquareError, getActiveSquareContext } from "@/lib/square";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { PurchaseGiftVoucherSchema } from "@/lib/types/vouchers";
 import { createAndDeliverGiftVoucher } from "@/lib/services/voucherService";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -114,7 +115,7 @@ export async function POST(request: NextRequest) {
       emailStatus,
     });
   } catch (err) {
-    console.error("Gift voucher purchase error:", err);
+    logger.error("Gift voucher purchase error", { error: err });
     const formatted = formatSquareError(err);
     return NextResponse.json(
       { error: formatted.message },

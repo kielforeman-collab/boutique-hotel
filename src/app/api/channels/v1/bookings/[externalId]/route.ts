@@ -11,6 +11,7 @@ import {
   logChannelEvent,
   verifyChannelApiBearer,
 } from "@/lib/services/channelService";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -182,7 +183,7 @@ export async function PATCH(
 
     return NextResponse.json({ booking: updated });
   } catch (err) {
-    console.error("Channel API patch booking error:", err);
+    logger.error("Channel API patch booking error", { error: err });
     return NextResponse.json(
       { error: "Failed to update OTA booking." },
       { status: 500 }

@@ -13,6 +13,7 @@ import type {
   GiftVoucherRecord,
   GiftVoucherStatus,
 } from "@/lib/types/vouchers";
+import { logger } from "@/lib/logger";
 
 function resolveBaseOrigin(webhookUrl?: string): string {
   const envOrigin = process.env.NEXT_PUBLIC_SITE_URL?.trim();
@@ -96,7 +97,7 @@ export async function redeemGiftVoucherAtomically(params: {
       return { ok: data >= 0, remainingAfterCents: Math.max(0, data) };
     }
     if (error && !/function .* does not exist/i.test(error.message)) {
-      console.error("redeem_gift_voucher RPC error:", error.message);
+      logger.error("redeem_gift_voucher RPC error", { error: error.message });
       return { ok: false, remainingAfterCents: 0 };
     }
   }

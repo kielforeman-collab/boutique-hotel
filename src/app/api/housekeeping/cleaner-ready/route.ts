@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { verifyCleanerReadyToken } from "@/lib/guestToken";
 import { checkRateLimit } from "@/lib/security";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest) {
       .in("housekeeping_status", ["dirty", "in_progress"]);
 
     if (updateErr) {
-      console.error("Cleaner ready update error:", updateErr.message);
+      logger.error("Cleaner ready update error", { error: updateErr.message });
       return NextResponse.json(
         { error: "Could not update suite status. Please try again." },
         { status: 500 }
@@ -112,7 +113,7 @@ export async function POST(request: NextRequest) {
       updatedAt: now,
     });
   } catch (err) {
-    console.error("Cleaner ready route error:", err);
+    logger.error("Cleaner ready route error", { error: err });
     return NextResponse.json(
       { error: "Unable to confirm suite cleaning right now." },
       { status: 500 }

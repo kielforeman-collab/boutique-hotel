@@ -10,6 +10,7 @@ import {
   resolveLedgerPaymentStatus,
   resolveRefundPaymentStatus,
 } from "@/lib/services/paymentUtils";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -146,7 +147,7 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
 
     if (insertError) {
-      console.error("Webhook idempotency insert error:", insertError.message);
+      logger.error("Webhook idempotency insert error", { error: insertError.message });
       return NextResponse.json(
         { error: "Temporary database error recording webhook event." },
         { status: 500 }
@@ -398,7 +399,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ received: true });
   } catch (err) {
-    console.error("Square webhook handler error:", err);
+    logger.error("Square webhook handler error", { error: err });
     if (claimedEventId && adminClient) {
       try {
         await adminClient
@@ -407,7 +408,7 @@ export async function POST(request: NextRequest) {
           .eq("event_id", claimedEventId)
           .eq("status", "received");
       } catch (cleanupErr) {
-        console.error("Webhook claim rollback error:", cleanupErr);
+        logger.error("Webhook claim rollback error", { error: cleanupErr });
       }
     }
     return NextResponse.json(

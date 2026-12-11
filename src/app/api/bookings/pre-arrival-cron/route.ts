@@ -4,6 +4,7 @@ import { verifyCronSyncBearer } from "@/lib/services/channelService";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { sendPreArrivalEmail } from "@/lib/services/emailService";
 import { isBookingEligibleForPreArrivalCron } from "@/lib/services/preCheckinUtils";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,7 +56,7 @@ async function handlePreArrivalCron(request: NextRequest) {
       .lte("check_in", maxCheckInStr);
 
     if (error) {
-      console.error("Pre-arrival cron query error:", error.message);
+      logger.error("Pre-arrival cron query error", { error: error.message });
       return NextResponse.json(
         { error: "Failed to load upcoming bookings." },
         { status: 500 }
@@ -132,7 +133,7 @@ async function handlePreArrivalCron(request: NextRequest) {
       skippedCount,
     });
   } catch (err) {
-    console.error("Pre-arrival cron error:", err);
+    logger.error("Pre-arrival cron error", { error: err });
     return NextResponse.json(
       { error: "Pre-arrival email cron failed." },
       { status: 500 }

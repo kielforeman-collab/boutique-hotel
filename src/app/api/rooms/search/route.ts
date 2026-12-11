@@ -20,6 +20,7 @@ import {
   ACTIVE_OCCUPANCY_STATUSES,
   type RoomBlockType,
 } from "@/lib/types/pms";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest) {
       ]);
 
     if (roomsRes.error) {
-      console.error("Rooms search query error:", roomsRes.error.message);
+      logger.error("Rooms search query error", { error: roomsRes.error.message });
       return NextResponse.json(
         { error: "Failed to load suite availability." },
         { status: 500 }
@@ -230,7 +231,7 @@ export async function GET(request: NextRequest) {
       suites,
     });
   } catch (err) {
-    console.error("Rooms search API error:", err);
+    logger.error("Rooms search API error", { error: err });
     return NextResponse.json(
       { error: "Failed to search suite availability." },
       { status: 500 }

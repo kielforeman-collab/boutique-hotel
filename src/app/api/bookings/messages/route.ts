@@ -11,6 +11,7 @@ import {
   buildConciergeMessageEmail,
   type BookingMessageRecord,
 } from "@/lib/services/messagingUtils";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -173,7 +174,7 @@ export async function GET(request: NextRequest) {
       .limit(200);
 
     if (error) {
-      console.error("Load booking messages error:", error.message);
+      logger.error("Load booking messages error", { error: error.message });
       return NextResponse.json(
         { error: "Unable to load messages right now." },
         { status: 500 }
@@ -205,7 +206,7 @@ export async function GET(request: NextRequest) {
       messages,
     });
   } catch (err) {
-    console.error("GET /api/bookings/messages error:", err);
+    logger.error("GET /api/bookings/messages error", { error: err });
     return NextResponse.json(
       { error: "Unable to load messages right now." },
       { status: 500 }
@@ -279,7 +280,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (insertErr || !inserted) {
-      console.error("Insert booking message error:", insertErr?.message);
+      logger.error("Insert booking message error", { error: insertErr?.message });
       return NextResponse.json(
         { error: "Could not send message. Please try again." },
         { status: 500 }
@@ -315,7 +316,7 @@ export async function POST(request: NextRequest) {
           text: rendered.text,
         });
       } catch (emailErr) {
-        console.warn("Concierge reply email skipped:", emailErr);
+        logger.warn("Concierge reply email skipped", { error: emailErr });
       }
     }
 
@@ -326,7 +327,7 @@ export async function POST(request: NextRequest) {
       message: normalizeMessage(inserted as Record<string, unknown>),
     });
   } catch (err) {
-    console.error("POST /api/bookings/messages error:", err);
+    logger.error("POST /api/bookings/messages error", { error: err });
     return NextResponse.json(
       { error: "Unable to send message right now." },
       { status: 500 }

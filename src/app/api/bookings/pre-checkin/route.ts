@@ -5,6 +5,7 @@ import { createAdminClient } from "@/utils/supabase/admin";
 import { verifyGuestBookingToken } from "@/lib/guestToken";
 import { checkRateLimit } from "@/lib/security";
 import { PreArrivalCheckInSchema } from "@/lib/services/preCheckinUtils";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -130,7 +131,7 @@ export async function POST(request: NextRequest) {
       .eq("id", booking.id);
 
     if (updateErr) {
-      console.error("Pre-arrival check-in update error:", updateErr.message);
+      logger.error("Pre-arrival check-in update error", { error: updateErr.message });
       return NextResponse.json(
         { error: "Could not save pre-arrival preferences. Please try again." },
         { status: 500 }
@@ -146,7 +147,7 @@ export async function POST(request: NextRequest) {
       completedAt: nowIso,
     });
   } catch (err) {
-    console.error("Pre-arrival check-in route error:", err);
+    logger.error("Pre-arrival check-in route error", { error: err });
     return NextResponse.json(
       { error: "Unable to save pre-arrival check-in right now." },
       { status: 500 }

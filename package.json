@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint/",
     "test": "node --test 'src/**/__tests__/*.test.ts'",
     "check:adapter-drift": "node scripts/check-local-adapter-drift.mjs"
   },

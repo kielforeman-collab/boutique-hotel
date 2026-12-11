@@ -13,6 +13,7 @@ import {
   ChevronRight,
   User,
 } from "lucide-react";
+import { logger } from "@/lib/logger";
 
 // Google Icon Component
 const GoogleIcon = () => (
@@ -56,7 +57,7 @@ function LoginContent() {
       });
       if (error) throw error;
     } catch (error) {
-      console.error("Login error:", error);
+      logger.error("Login error", { error: error });
       setIsLoading(false);
     }
   };

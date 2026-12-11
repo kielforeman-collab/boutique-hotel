@@ -3,6 +3,7 @@ import {
   syncAllEnabledIcalConnections,
   verifyCronSyncBearer,
 } from "@/lib/services/channelService";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ async function handleSync(request: NextRequest) {
       results,
     });
   } catch (err) {
-    console.error("Scheduled iCal sync error:", err);
+    logger.error("Scheduled iCal sync error", { error: err });
     return NextResponse.json(
       { error: "Scheduled channel sync failed." },
       { status: 500 }

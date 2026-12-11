@@ -10,6 +10,7 @@ import {
   buildConciergeMessageEmail,
   type BookingMessageRecord,
 } from "@/lib/services/messagingUtils";
+import { logger } from "@/lib/logger";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -123,7 +124,7 @@ export async function sendAdminBookingMessage(input: unknown): Promise<{
           text: rendered.text,
         });
       } catch (emailErr) {
-        console.warn("Admin message email notification skipped:", emailErr);
+        logger.warn("Admin message email notification skipped", { error: emailErr });
       }
     }
 

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { buildGoogleHotelListXml } from "@/lib/services/channelUtils";
 import { getTrustedOrigin } from "@/lib/security";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (err) {
-    console.error("Google hotel-list XML error:", err);
+    logger.error("Google hotel-list XML error", { error: err });
     return NextResponse.json(
       { error: "Failed to build Google Hotel List XML." },
       { status: 500 }

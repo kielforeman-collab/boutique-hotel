@@ -16,6 +16,7 @@ import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
 import { sendBookingCancellationEmail } from "@/lib/services/emailService";
 import { issueSquareRefundsForAmount } from "@/lib/services/squareRefundService";
 import { resolveCancelFailureRecovery } from "@/lib/services/paymentUtils";
+import { logger } from "@/lib/logger";
 
 /**
  * Cancels an existing reservation with ownership verification (session owner, admin,
@@ -201,7 +202,7 @@ export async function cancelBooking(bookingId: string, guestToken?: string) {
           freedCheckOut: String(lockedBooking.check_out).slice(0, 10),
         });
       } catch (wlErr) {
-        console.warn("Waitlist cancellation trigger skipped:", wlErr);
+        logger.warn("Waitlist cancellation trigger skipped", { error: wlErr });
       }
     }
 
@@ -235,7 +236,7 @@ export async function cancelBooking(bookingId: string, guestToken?: string) {
     }
 
     const formatted = formatSquareError(err);
-    console.error("Cancel booking error:", err);
+    logger.error("Cancel booking error", { error: err });
     return { success: false, error: formatted.message };
   }
 }
@@ -332,7 +333,7 @@ export async function adminRefundBooking(params: {
     };
   } catch (err) {
     const formatted = formatSquareError(err);
-    console.error("Admin refund error:", err);
+    logger.error("Admin refund error", { error: err });
     return { success: false, error: formatted.message };
   }
 }
@@ -435,7 +436,7 @@ export async function syncBookingPaymentStatus(
         }
         await recomputeBookingRollup(booking.id);
       } catch (syncErr) {
-        console.warn("Square fallback sync skipped:", syncErr);
+        logger.warn("Square fallback sync skipped", { error: syncErr });
       }
     }
 

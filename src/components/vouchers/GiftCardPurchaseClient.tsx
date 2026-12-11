@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import type { ActiveSquarePublicConfig } from "@/lib/types/payments";
+import { logger } from "@/lib/logger";
 
 declare global {
   interface Window {
@@ -91,7 +92,7 @@ export default function GiftCardPurchaseClient({
           await card.destroy();
         }
       } catch (err) {
-        console.warn("Square voucher card init error:", err);
+        logger.warn("Square voucher card init error", { error: err });
       }
     }
 

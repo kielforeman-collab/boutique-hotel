@@ -9,6 +9,7 @@ import {
   validateExternalIcalUrl,
 } from "@/lib/services/channelUtils";
 import type { ChannelConnectionRecord } from "@/lib/types/pms";
+import { logger } from "@/lib/logger";
 
 const CHANNEL_VAULT_KEYS = {
   ical_hmac_secret: "luxestay_channel_ical_hmac_secret",
@@ -190,7 +191,7 @@ export async function logChannelEvent(params: {
       message: params.message.slice(0, 500),
     });
   } catch (err) {
-    console.warn("logChannelEvent skipped:", err);
+    logger.warn("logChannelEvent skipped", { error: err });
   }
 }
 

@@ -4,6 +4,7 @@ import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { getSuiteBlockedRanges } from "@/lib/services/availabilityService";
 import { generateRoomIcalFeed } from "@/lib/services/channelUtils";
 import { verifyRoomIcalToken } from "@/lib/services/channelService";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,7 +53,7 @@ export async function GET(
       },
     });
   } catch (err) {
-    console.error("iCal export error:", err);
+    logger.error("iCal export error", { error: err });
     return NextResponse.json(
       { error: "Failed to generate iCalendar feed." },
       { status: 500 }
