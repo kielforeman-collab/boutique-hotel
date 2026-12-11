@@ -9,6 +9,7 @@ import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { dispatchTransactionalEmail } from "@/lib/services/emailService";
 import {
   buildConciergeMessageEmail,
+  canGuestPostMessage,
   type BookingMessageRecord,
 } from "@/lib/services/messagingUtils";
 import { logger } from "@/lib/logger";
@@ -114,7 +115,10 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const bookingId = (searchParams.get("bookingId") || "").trim();
-    const guestToken = (searchParams.get("token") || "").trim() || undefined;
+    // F5b: guest token travels in a header, never the query string, so it
+    // stays out of server/proxy logs and browser history.
+    const guestToken =
+      (request.headers.get("x-guest-token") || "").trim() || undefined;
 
     if (!bookingId) {
       return NextResponse.json(
@@ -237,7 +241,9 @@ export async function POST(request: NextRequest) {
     const admin = createAdminClient();
     const { data: booking } = await admin
       .from("bookings")
-      .select("id, user_id, confirmation_code, guest_name, guest_email, rooms(name)")
+      .select(
+        "id, user_id, confirmation_code, guest_name, guest_email, status, check_out, rooms(name)"
+      )
       .eq("id", bookingId)
       .maybeSingle();
 
@@ -257,6 +263,19 @@ export async function POST(request: NextRequest) {
         { error: "You are not authorized to message this reservation." },
         { status: 403 }
       );
+    }
+
+    // F5b: guest posting closes on cancelled/failed reservations and 30
+    // days after check-out. Staff replies are never gated.
+    if (!auth.isAdmin) {
+      const gate = canGuestPostMessage({
+        status: String(booking.status ?? ""),
+        checkOut: booking.check_out ? String(booking.check_out) : null,
+        todayStr: new Date().toISOString().slice(0, 10),
+      });
+      if (!gate.allowed) {
+        return NextResponse.json({ error: gate.reason }, { status: 403 });
+      }
     }
 
     const nowIso = new Date().toISOString();

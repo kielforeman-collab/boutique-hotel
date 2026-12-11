@@ -2,7 +2,14 @@ import "server-only";
 
 import crypto from "node:crypto";
 import { isLocalDevMode } from "@/lib/localDevMode";
-import { normalizeGuestEmail } from "@/lib/services/guestBookingUtils";
+import {
+  hmacSignWithSecret,
+  signGuestBookingTokenWithSecret,
+  signWaitlistUnsubscribeTokenWithSecret,
+  timingSafeEqualString,
+  verifyGuestBookingTokenWithSecret,
+  verifyWaitlistUnsubscribeTokenWithSecret,
+} from "@/lib/services/tokenUtils";
 import { logger } from "@/lib/logger";
 
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -44,10 +51,7 @@ function getGuestTokenSecret(): Buffer {
 }
 
 function hmacSign(payload: string): string {
-  return crypto
-    .createHmac("sha256", getGuestTokenSecret())
-    .update(payload)
-    .digest("base64url");
+  return hmacSignWithSecret(getGuestTokenSecret(), payload);
 }
 
 /**
@@ -61,10 +65,11 @@ export function signGuestBookingToken(params: {
   ttlMs?: number;
 }): string {
   const exp = Date.now() + (params.ttlMs ?? TOKEN_TTL_MS);
-  const normalizedEmail = normalizeGuestEmail(params.guestEmail);
-  const payload = `${params.bookingId}|${normalizedEmail}|${exp}`;
-  const sig = hmacSign(payload);
-  return `${exp}.${sig}`;
+  return signGuestBookingTokenWithSecret(getGuestTokenSecret(), {
+    bookingId: params.bookingId,
+    guestEmail: params.guestEmail,
+    exp,
+  });
 }
 
 /**
@@ -75,25 +80,27 @@ export function verifyGuestBookingToken(params: {
   bookingId: string;
   guestEmail: string | null | undefined;
 }): boolean {
-  if (!params.token || !params.bookingId || !params.guestEmail) {
-    return false;
-  }
-  const parts = params.token.trim().split(".");
-  if (parts.length !== 2) return false;
+  return verifyGuestBookingTokenWithSecret(getGuestTokenSecret(), params);
+}
 
-  const [expStr, providedSig] = parts;
-  const exp = Number(expStr);
-  if (!Number.isFinite(exp) || Date.now() > exp) {
-    return false;
-  }
+/**
+ * Signs a non-expiring unsubscribe token scoped to one waitlist entry.
+ * Domain-separated (`waitlist-unsubscribe:v1:...`) so it can never verify
+ * as a guest booking token or vice versa, despite sharing the secret.
+ */
+export function signWaitlistUnsubscribeToken(params: {
+  waitlistId: string;
+  guestEmail: string;
+}): string {
+  return signWaitlistUnsubscribeTokenWithSecret(getGuestTokenSecret(), params);
+}
 
-  const normalizedEmail = normalizeGuestEmail(params.guestEmail);
-  const expectedSig = hmacSign(`${params.bookingId}|${normalizedEmail}|${exp}`);
-
-  const a = Buffer.from(providedSig);
-  const b = Buffer.from(expectedSig);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+export function verifyWaitlistUnsubscribeToken(params: {
+  token: string | null | undefined;
+  waitlistId: string;
+  guestEmail: string | null | undefined;
+}): boolean {
+  return verifyWaitlistUnsubscribeTokenWithSecret(getGuestTokenSecret(), params);
 }
 
 const CLEANER_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -128,8 +135,5 @@ export function verifyCleanerReadyToken(params: {
   }
 
   const expectedSig = hmacSign(`cleaner-ready:v1|${params.roomId}|${exp}`);
-  const a = Buffer.from(providedSig);
-  const b = Buffer.from(expectedSig);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  return timingSafeEqualString(providedSig, expectedSig);
 }

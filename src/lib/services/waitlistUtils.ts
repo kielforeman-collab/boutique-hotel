@@ -17,6 +17,14 @@ export function normalizeWaitlistEmail(email: string): string {
 }
 
 /**
+ * B8: a manual availability alert may only go to an active entry.
+ * Unsubscribed (and notified/expired) entries must never be re-mailed.
+ */
+export function canSendManualWaitlistAlert(status: string): boolean {
+  return status === "active";
+}
+
+/**
  * Half-open interval overlap check: [startA, endA) overlaps [startB, endB).
  */
 export function dateRangesOverlap(

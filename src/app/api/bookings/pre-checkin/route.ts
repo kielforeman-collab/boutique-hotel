@@ -4,7 +4,10 @@ import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { verifyGuestBookingToken } from "@/lib/guestToken";
 import { checkRateLimit, getClientIp } from "@/lib/security";
-import { PreArrivalCheckInSchema } from "@/lib/services/preCheckinUtils";
+import {
+  isPreCheckinWindowOpen,
+  PreArrivalCheckInSchema,
+} from "@/lib/services/preCheckinUtils";
 import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
@@ -50,7 +53,7 @@ export async function POST(request: NextRequest) {
     const admin = createAdminClient();
     const { data: booking } = await admin
       .from("bookings")
-      .select("id, user_id, guest_email, status")
+      .select("id, user_id, guest_email, status, check_out, house_rules_accepted_at")
       .eq("id", bookingId)
       .maybeSingle();
 
@@ -98,7 +101,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (String(booking.status) !== "confirmed") {
+    // F5b arrival-window guard: confirmed stays only, and the stay must
+    // not already be over (rejects cancelled/failed/past stays).
+    if (
+      !isPreCheckinWindowOpen({
+        status: String(booking.status),
+        checkOut: booking.check_out ? String(booking.check_out) : null,
+        todayStr: new Date().toISOString().slice(0, 10),
+      })
+    ) {
       return NextResponse.json(
         {
           error:
@@ -111,7 +122,9 @@ export async function POST(request: NextRequest) {
     const nowIso = new Date().toISOString();
     const patch: Record<string, unknown> = {
       pre_checkin_completed_at: nowIso,
-      house_rules_accepted_at: nowIso,
+      // F5b: repeat edits must not move the original house-rules
+      // acceptance timestamp.
+      house_rules_accepted_at: booking.house_rules_accepted_at ?? nowIso,
       valet_vehicle_plate: valetVehiclePlate,
       pillow_preference: pillowPreference,
       welcome_beverage: welcomeBeverage,

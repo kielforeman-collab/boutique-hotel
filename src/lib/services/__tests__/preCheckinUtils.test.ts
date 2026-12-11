@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   formatPreCheckinChips,
   isBookingEligibleForPreArrivalCron,
+  isPreCheckinWindowOpen,
   PreArrivalCheckInSchema,
 } from "../preCheckinUtils.ts";
 
@@ -105,6 +106,58 @@ describe("preCheckinUtils", () => {
         status: "cancelled",
         checkIn: "2026-12-19",
         todayStr: "2026-12-18",
+      }),
+      false
+    );
+  });
+});
+
+describe("preCheckinUtils F5b arrival-window guard", () => {
+  it("allows confirmed stays that have not ended", () => {
+    assert.equal(
+      isPreCheckinWindowOpen({
+        status: "confirmed",
+        checkOut: "2026-12-22",
+        todayStr: "2026-12-11",
+      }),
+      true
+    );
+    // Check-out day itself is still open.
+    assert.equal(
+      isPreCheckinWindowOpen({
+        status: "confirmed",
+        checkOut: "2026-12-11",
+        todayStr: "2026-12-11",
+      }),
+      true
+    );
+  });
+
+  it("rejects cancelled, failed, and past stays", () => {
+    for (const status of ["cancelled", "failed", "checked_out", "pending_payment"]) {
+      assert.equal(
+        isPreCheckinWindowOpen({
+          status,
+          checkOut: "2026-12-22",
+          todayStr: "2026-12-11",
+        }),
+        false,
+        status
+      );
+    }
+    assert.equal(
+      isPreCheckinWindowOpen({
+        status: "confirmed",
+        checkOut: "2026-12-10",
+        todayStr: "2026-12-11",
+      }),
+      false
+    );
+    assert.equal(
+      isPreCheckinWindowOpen({
+        status: "confirmed",
+        checkOut: null,
+        todayStr: "2026-12-11",
       }),
       false
     );

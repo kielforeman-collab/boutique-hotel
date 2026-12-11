@@ -6,9 +6,20 @@ import { checkSuiteAvailability } from "@/lib/services/availabilityService";
 import { dispatchTransactionalEmail } from "@/lib/services/emailService";
 import { buildWaitlistAvailableEmail } from "@/lib/services/emailUtils";
 import {
+  canSendManualWaitlistAlert,
   selectOrderedWaitlistCandidates,
   type RawWaitlistEntry,
 } from "@/lib/services/waitlistUtils";
+import { signWaitlistUnsubscribeToken } from "@/lib/guestToken";
+
+function buildUnsubscribeUrl(
+  origin: string,
+  waitlistId: string,
+  guestEmail: string
+): string {
+  const token = signWaitlistUnsubscribeToken({ waitlistId, guestEmail });
+  return `${origin}/api/waitlist/unsubscribe?id=${encodeURIComponent(waitlistId)}&token=${encodeURIComponent(token)}`;
+}
 
 function resolveBaseOrigin(webhookUrl?: string): string {
   const envOrigin = process.env.NEXT_PUBLIC_SITE_URL?.trim();
@@ -130,6 +141,11 @@ export async function notifyNextWaitlistGuestForFreedDates(params: {
       checkIn,
       checkOut,
       checkoutUrl,
+      unsubscribeUrl: buildUnsubscribeUrl(
+        origin,
+        String(candidate.id),
+        String(candidate.guest_email)
+      ),
     });
 
     const dispatchRes = await dispatchTransactionalEmail({
@@ -171,6 +187,14 @@ export async function sendManualWaitlistAlert(waitlistId: string): Promise<{
     return { success: false, error: "Waitlist entry not found." };
   }
 
+  // B8: never re-mail unsubscribed (or already notified/expired) entries.
+  if (!canSendManualWaitlistAlert(String(entry.status))) {
+    return {
+      success: false,
+      error: `This waitlist entry is ${String(entry.status)} and cannot be alerted.`,
+    };
+  }
+
   const [{ data: room }, settings] = await Promise.all([
     admin.from("rooms").select("id, name").eq("id", entry.room_id).maybeSingle(),
     getPublicHotelSettings(),
@@ -199,6 +223,11 @@ export async function sendManualWaitlistAlert(waitlistId: string): Promise<{
     checkIn,
     checkOut,
     checkoutUrl,
+    unsubscribeUrl: buildUnsubscribeUrl(
+      origin,
+      String(entry.id),
+      String(entry.guest_email)
+    ),
   });
 
   const dispatchRes = await dispatchTransactionalEmail({

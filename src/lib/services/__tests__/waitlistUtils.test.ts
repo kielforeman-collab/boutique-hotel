@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  canSendManualWaitlistAlert,
   dateRangesOverlap,
   normalizeWaitlistEmail,
   selectOrderedWaitlistCandidates,
@@ -124,5 +125,32 @@ describe("waitlistUtils", () => {
       )
     );
     assert.ok(email.text.includes("2026-12-20 to 2026-12-22"));
+  });
+});
+
+describe("waitlistUtils B8 manual alert gate", () => {
+  it("B8: manual alerts only go to active entries", () => {
+    assert.equal(canSendManualWaitlistAlert("active"), true);
+    for (const status of ["unsubscribed", "notified", "expired"]) {
+      assert.equal(canSendManualWaitlistAlert(status), false, status);
+    }
+  });
+
+  it("B8: availability email carries the signed unsubscribe link", () => {
+    const email = buildWaitlistAvailableEmail({
+      hotelName: "Pender & Silk",
+      hotelAddress: "142 East Pender St",
+      hotelPhone: "604-555-0100",
+      hotelEmail: "stay@example.ca",
+      guestName: "Evelyn Chen",
+      suiteName: "Silk Suite",
+      checkIn: "2026-12-20",
+      checkOut: "2026-12-22",
+      checkoutUrl: "https://example.ca/checkout/room-1",
+      unsubscribeUrl:
+        "https://example.ca/api/waitlist/unsubscribe?id=abc&token=xyz",
+    });
+    assert.ok(email.html.includes("/api/waitlist/unsubscribe?id=abc"));
+    assert.ok(email.text.includes("Unsubscribe: https://example.ca/api/waitlist/unsubscribe"));
   });
 });
