@@ -5,6 +5,11 @@ import { z } from "zod";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getServerSquareRuntimeConfig } from "@/lib/services/settingsService";
 import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
+import {
+  mapSquareRefundStatus,
+  resolveLedgerPaymentStatus,
+  resolveRefundPaymentStatus,
+} from "@/lib/services/paymentUtils";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -238,26 +243,21 @@ export async function POST(request: NextRequest) {
             updateFields.refunded_cents = Number(refundedMoney.amount);
           }
 
+          // Monotonic guard: never downgrade a completed/refunded payment
+          const nextLedgerStatus = resolveLedgerPaymentStatus({
+            squareStatus: sqStatus,
+            currentStatus: ledgerRow.status,
+            refundedCents: Number(refundedMoney?.amount ?? 0),
+            amountCents: Number(amountMoney?.amount ?? 0),
+          });
+          if (nextLedgerStatus) {
+            updateFields.status = nextLedgerStatus;
+          }
           if (sqStatus === "COMPLETED") {
-            if (ledgerRow.status !== "refunded") {
-              updateFields.status =
-                Number(refundedMoney?.amount ?? 0) > 0
-                  ? Number(refundedMoney?.amount) >=
-                    Number(amountMoney?.amount ?? 0)
-                    ? "refunded"
-                    : "partially_refunded"
-                  : "completed";
-            }
             if (amountMoney?.amount !== undefined) {
               updateFields.amount_cents = Number(amountMoney.amount);
             }
             updateFields.paid_at = new Date().toISOString();
-          } else if (sqStatus === "FAILED" || sqStatus === "CANCELED") {
-            // Monotonic guard: never downgrade a completed/refunded payment
-            if (ledgerRow.status === "pending") {
-              updateFields.status =
-                sqStatus === "CANCELED" ? "canceled" : "failed";
-            }
           }
 
           await admin
@@ -278,14 +278,7 @@ export async function POST(request: NextRequest) {
           | { amount?: number; currency?: string }
           | undefined;
 
-        const mappedStatus =
-          sqStatus === "COMPLETED"
-            ? "completed"
-            : sqStatus === "FAILED"
-              ? "failed"
-              : sqStatus === "REJECTED"
-                ? "rejected"
-                : "pending";
+        const mappedStatus = mapSquareRefundStatus(sqStatus);
 
         // Update existing booking_refunds row if present
         const { data: existingRefund } = await admin
@@ -323,10 +316,10 @@ export async function POST(request: NextRequest) {
               .eq("id", existingRefund.booking_payment_id)
               .single();
 
-            const payStatus =
-              parentPay && sumRefunded >= Number(parentPay.amount_cents)
-                ? "refunded"
-                : "partially_refunded";
+            const payStatus = resolveRefundPaymentStatus(
+              sumRefunded,
+              parentPay ? Number(parentPay.amount_cents) : null
+            );
 
             await admin
               .from("booking_payments")
