@@ -23,6 +23,7 @@ import { useStayCart } from "@/components/cart/StayCartContext";
 import { formatCurrency } from "@/lib/utils";
 import type { ActiveSquarePublicConfig, PaymentPlan } from "@/lib/types/payments";
 import type { RatePlanKey } from "@/lib/services/ratePlanUtils";
+import { shouldRotateIdempotencyKey } from "@/lib/services/paymentUtils";
 import { logger } from "@/lib/logger";
 
 interface GroupSuiteQuote {
@@ -145,6 +146,21 @@ export default function GroupCheckoutPage() {
 
   const roomIds = useMemo(() => items.map((i) => i.id), [items]);
   const quoteKey = `${roomIds.join(",")}|${activeCheckIn}|${activeCheckOut}|${paymentPlan}|${ratePlan}|${appliedPromo}`;
+
+  // Audit #2 B6: changing suites/dates/plan/promo after an attempt is a
+  // new purchase intent — rotate the idempotency key. Ambiguous failures
+  // retain it (below) so a retry hits server-side idempotency instead of
+  // double-charging.
+  const attemptedQuoteKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      attemptedQuoteKeyRef.current !== null &&
+      attemptedQuoteKeyRef.current !== quoteKey
+    ) {
+      idempotencyKeyRef.current = crypto.randomUUID();
+      attemptedQuoteKeyRef.current = null;
+    }
+  }, [quoteKey]);
   const quoteLoading =
     roomIds.length > 0 && !confirmation && fetchedKey !== quoteKey;
 
@@ -294,6 +310,7 @@ export default function GroupCheckoutPage() {
         sourceId = tokenRes.token;
       }
 
+      attemptedQuoteKeyRef.current = quoteKey;
       const res = await fetch("/api/bookings/group/charge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -320,11 +337,21 @@ export default function GroupCheckoutPage() {
 
       const json = await res.json();
       if (!res.ok || !json.success) {
-        idempotencyKeyRef.current = crypto.randomUUID();
+        if (
+          shouldRotateIdempotencyKey({
+            status: res.status,
+            canRotateKey: json.canRotateKey,
+          })
+        ) {
+          idempotencyKeyRef.current = crypto.randomUUID();
+          attemptedQuoteKeyRef.current = null;
+        }
         throw new Error(json.error || "Group payment could not be completed.");
       }
 
       setConfirmation(json as GroupConfirmationState);
+      idempotencyKeyRef.current = crypto.randomUUID();
+      attemptedQuoteKeyRef.current = null;
       clearCart();
       toast.success(`Group reservation ${json.groupCode} confirmed!`);
     } catch (err) {
