@@ -6,8 +6,10 @@ import {
   planGroupChargeCompensation,
   planGroupDashboardRefund,
   resolveCancelFailureRecovery,
+  resolveCapturedMoneyForRollback,
   resolveChargeIdempotency,
   resolveGroupChargeIdempotency,
+  resolveGroupWebhookReconciliation,
   resolveLedgerPaymentStatus,
   resolvePromoClaimOutcome,
   resolvePromoClaimRelease,
@@ -774,6 +776,98 @@ describe("resolveWebhookClaim (audit #2 F6 stale-received sweep)", () => {
         nowMs,
       }),
       "duplicate"
+    );
+  });
+});
+
+describe("resolveGroupWebhookReconciliation (post-audit #2)", () => {
+  it("completes pending sibling rows when Square reports COMPLETED", () => {
+    assert.equal(
+      resolveGroupWebhookReconciliation({
+        squareStatus: "COMPLETED",
+        siblingStatuses: ["pending", "pending"],
+      }),
+      "complete-pending"
+    );
+    assert.equal(
+      resolveGroupWebhookReconciliation({
+        squareStatus: "COMPLETED",
+        siblingStatuses: ["completed", "pending"],
+      }),
+      "complete-pending"
+    );
+  });
+
+  it("syncs metadata only when all siblings are already completed or refunded", () => {
+    assert.equal(
+      resolveGroupWebhookReconciliation({
+        squareStatus: "COMPLETED",
+        siblingStatuses: ["completed", "completed"],
+      }),
+      "sync-metadata-only"
+    );
+    assert.equal(
+      resolveGroupWebhookReconciliation({
+        squareStatus: "FAILED",
+        siblingStatuses: ["completed", "refunded"],
+      }),
+      "sync-metadata-only"
+    );
+  });
+
+  it("fails pending sibling rows on FAILED/CANCELED only when all are pending", () => {
+    assert.equal(
+      resolveGroupWebhookReconciliation({
+        squareStatus: "FAILED",
+        siblingStatuses: ["pending", "pending"],
+      }),
+      "fail-pending"
+    );
+    assert.equal(
+      resolveGroupWebhookReconciliation({
+        squareStatus: "CANCELED",
+        siblingStatuses: ["pending", "pending"],
+      }),
+      "fail-pending"
+    );
+    assert.equal(
+      resolveGroupWebhookReconciliation({
+        squareStatus: "FAILED",
+        siblingStatuses: ["completed", "pending"],
+      }),
+      "sync-metadata-only"
+    );
+  });
+});
+
+describe("resolveCapturedMoneyForRollback (post-audit #2)", () => {
+  it("uses Square's actual captured amount and currency on mismatch", () => {
+    assert.deepEqual(
+      resolveCapturedMoneyForRollback({
+        amountMoney: { amount: BigInt(15000), currency: "usd" },
+        fallbackAmountCents: 40000,
+        fallbackCurrency: "CAD",
+      }),
+      { amountCents: 15000, currency: "USD" }
+    );
+  });
+
+  it("falls back to expected amount/currency when amountMoney is missing or non-positive", () => {
+    assert.deepEqual(
+      resolveCapturedMoneyForRollback({
+        amountMoney: undefined,
+        fallbackAmountCents: 40000,
+        fallbackCurrency: "cad",
+      }),
+      { amountCents: 40000, currency: "CAD" }
+    );
+    assert.deepEqual(
+      resolveCapturedMoneyForRollback({
+        amountMoney: { amount: BigInt(0), currency: "" },
+        fallbackAmountCents: 25000,
+        fallbackCurrency: "CAD",
+      }),
+      { amountCents: 25000, currency: "CAD" }
     );
   });
 });

@@ -36,5 +36,8 @@ BEGIN
 END $$;
 
 ALTER TABLE public.booking_payments
+  DROP CONSTRAINT IF EXISTS booking_payments_amount_cents_check;
+
+ALTER TABLE public.booking_payments
   ADD CONSTRAINT booking_payments_amount_cents_check
   CHECK (amount_cents >= 0);

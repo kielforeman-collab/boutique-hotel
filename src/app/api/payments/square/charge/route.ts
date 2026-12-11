@@ -44,6 +44,7 @@ import {
   resolveChargeIdempotency,
   resolvePromoClaimRelease,
   resolveVoucherLedgerFailure,
+  verifySquarePaymentAmount,
 } from "@/lib/services/paymentUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
 import { logger } from "@/lib/logger";
@@ -678,12 +679,36 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const expectedCurrency = pricing.currency.toUpperCase();
+    const verification = verifySquarePaymentAmount({
+      amountMoney: sqPayment.amountMoney,
+      expectedAmountCents: cardChargeCents,
+      expectedCurrency,
+    });
+    if (!verification.ok) {
+      logger.error("Single charge Square amount verification failed", {
+        reason: verification.reason,
+        bookingId: booking.id,
+        paymentRowId: paymentRow.id,
+        squarePaymentId: sqPayment.id,
+        expectedAmountCents: cardChargeCents,
+        expectedCurrency,
+      });
+      return NextResponse.json(
+        {
+          error:
+            "Payment amount could not be verified. Please contact the concierge desk before retrying.",
+        },
+        { status: 409 }
+      );
+    }
+
     const cardPaidCents =
       bigIntToNumber(sqPayment.amountMoney?.amount) || cardChargeCents;
     const totalPaidNowCents = cardPaidCents + redeemedVoucherCents;
 
     // 8. Finalize ledger row & booking rollup
-    await admin
+    const { error: finalizeErr } = await admin
       .from("booking_payments")
       .update({
         status: "completed",
@@ -697,6 +722,25 @@ export async function POST(request: NextRequest) {
         updated_at: new Date().toISOString(),
       })
       .eq("id", paymentRow.id);
+
+    if (finalizeErr) {
+      // Payment was already captured in Square; leave the pending ledger row
+      // intact for Square webhook reconciliation rather than entering the
+      // pre-capture catch block (which would mark a captured stay failed).
+      logger.error("Failed to finalize single charge booking_payments row", {
+        bookingId: booking.id,
+        paymentRowId: paymentRow.id,
+        squarePaymentId: sqPayment.id,
+        error: finalizeErr.message,
+      });
+      return NextResponse.json(
+        {
+          error:
+            "Your payment was received, but finalizing the reservation encountered a temporary issue. Please contact the concierge or check Manage Booking shortly.",
+        },
+        { status: 500 }
+      );
+    }
 
     const updatedBooking = await recomputeBookingRollup(booking.id);
     const guestToken = signGuestBookingToken({

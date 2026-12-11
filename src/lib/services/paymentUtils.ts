@@ -653,3 +653,71 @@ export function resolveWebhookClaim(params: {
     ? "reclaim-stale-received"
     : "duplicate";
 }
+
+// ---------------------------------------------------------------------------
+// Group webhook reconciliation + actual captured money rollback
+// ---------------------------------------------------------------------------
+
+export type GroupWebhookReconciliationDecision =
+  | "complete-pending"
+  | "fail-pending"
+  | "sync-metadata-only";
+
+/**
+ * Decides how a Square payment.updated/payment.created webhook should
+ * reconcile a multi-suite group payment. If the server crashed after
+ * Square capture (leaving sibling ledger rows in "pending"), a COMPLETED
+ * webhook transitions those pending rows to completed and confirms the
+ * group. Already-completed/refunded rows are never downgraded.
+ */
+export function resolveGroupWebhookReconciliation(params: {
+  squareStatus: string;
+  siblingStatuses: string[];
+}): GroupWebhookReconciliationDecision {
+  const { squareStatus, siblingStatuses } = params;
+  const hasPending = siblingStatuses.some((s) => s === "pending");
+  if (!hasPending) return "sync-metadata-only";
+
+  if (squareStatus === "COMPLETED") {
+    return "complete-pending";
+  }
+  if (
+    (squareStatus === "FAILED" || squareStatus === "CANCELED") &&
+    siblingStatuses.every((s) => s === "pending")
+  ) {
+    return "fail-pending";
+  }
+  return "sync-metadata-only";
+}
+
+/**
+ * Resolves the exact amount and currency to pass to a compensating Square
+ * refund after capture. Always prefers Square's reported amountMoney over
+ * the request's expected total so an amount-mismatch failure refunds the
+ * actual captured cents instead of getting rejected by Square.
+ */
+export function resolveCapturedMoneyForRollback(params: {
+  amountMoney:
+    | { amount?: bigint | number | null; currency?: string | null }
+    | null
+    | undefined;
+  fallbackAmountCents: number;
+  fallbackCurrency: string;
+}): { amountCents: number; currency: string } {
+  const rawAmount = params.amountMoney?.amount;
+  const parsedAmount =
+    typeof rawAmount === "bigint"
+      ? Number(rawAmount)
+      : typeof rawAmount === "number"
+        ? rawAmount
+        : NaN;
+  const amountCents =
+    Number.isFinite(parsedAmount) && parsedAmount > 0
+      ? Math.round(parsedAmount)
+      : params.fallbackAmountCents;
+
+  const rawCurrency = params.amountMoney?.currency?.trim().toUpperCase();
+  const currency = rawCurrency || params.fallbackCurrency.trim().toUpperCase();
+
+  return { amountCents, currency };
+}

@@ -8,6 +8,7 @@ import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
 import {
   mapSquareRefundStatus,
   planGroupDashboardRefund,
+  resolveGroupWebhookReconciliation,
   resolveLedgerPaymentStatus,
   resolveRefundPaymentStatus,
   resolveWebhookClaim,
@@ -259,6 +260,9 @@ export async function POST(request: NextRequest) {
       if (payment) {
         const sqPaymentId = String(payment.id ?? "");
         const sqOrderId = payment.order_id ? String(payment.order_id) : null;
+        const sqReferenceId = payment.reference_id
+          ? String(payment.reference_id)
+          : null;
         const sqStatus = String(payment.status ?? "");
         const amountMoney = payment.amount_money as
           | { amount?: number; currency?: string }
@@ -270,9 +274,12 @@ export async function POST(request: NextRequest) {
           | { card?: { card_brand?: string; last_4?: string } }
           | undefined;
 
-        // Locate matching booking_payments row(s) by square_payment_id or square_order_id
+        // Locate matching booking_payments row(s) by square_payment_id,
+        // square_order_id, or (for post-capture group crash recovery before
+        // square_payment_id was stamped) booking_groups.id via reference_id.
         let ledgerRows: Array<{ id: string; booking_id: string; status: string }> =
           [];
+        let matchedGroupId: string | null = null;
 
         if (sqPaymentId) {
           const { data } = await admin
@@ -298,27 +305,136 @@ export async function POST(request: NextRequest) {
           }>;
         }
 
+        if (ledgerRows.length === 0 && sqReferenceId) {
+          const { data: groupBookings } = await admin
+            .from("bookings")
+            .select("id")
+            .eq("booking_group_id", sqReferenceId);
+          const groupBookingIds = (groupBookings ?? []).map((b) =>
+            String(b.id)
+          );
+          if (groupBookingIds.length > 0) {
+            const { data } = await admin
+              .from("booking_payments")
+              .select("id, booking_id, status")
+              .in("booking_id", groupBookingIds)
+              .eq("method", "square_web")
+              .eq("status", "pending");
+            ledgerRows = (data ?? []) as Array<{
+              id: string;
+              booking_id: string;
+              status: string;
+            }>;
+            if (ledgerRows.length > 0) {
+              matchedGroupId = sqReferenceId;
+            }
+          }
+        }
+
         const isGroupPayment = ledgerRows.length > 1;
         const ledgerRow = ledgerRows[0] ?? null;
 
         if (ledgerRow && isGroupPayment) {
-          // Multi-suite group payment: sync non-amount metadata across sibling rows
-          // without overwriting per-suite refunded_cents allocations.
+          // Multi-suite group payment: reconcile any pending rows left by a
+          // post-capture crash without overwriting completed/refunded rows.
+          const nowIso = new Date().toISOString();
           const metaUpdate: Record<string, unknown> = {
+            square_payment_id: sqPaymentId || undefined,
+            square_order_id: sqOrderId || undefined,
             receipt_url: payment.receipt_url
               ? String(payment.receipt_url)
               : undefined,
             card_brand: cardDetails?.card?.card_brand ?? undefined,
             card_last_4: cardDetails?.card?.last_4 ?? undefined,
-            updated_at: new Date().toISOString(),
+            updated_at: nowIso,
           };
-          await admin
-            .from("booking_payments")
-            .update(metaUpdate)
-            .in(
-              "id",
-              ledgerRows.map((r) => r.id)
+
+          const reconciliation = resolveGroupWebhookReconciliation({
+            squareStatus: sqStatus,
+            siblingStatuses: ledgerRows.map((r) => r.status),
+          });
+
+          if (reconciliation === "complete-pending") {
+            const pendingRows = ledgerRows.filter((r) => r.status === "pending");
+            const nonPendingRows = ledgerRows.filter(
+              (r) => r.status !== "pending"
             );
+            await admin
+              .from("booking_payments")
+              .update({
+                ...metaUpdate,
+                status: "completed",
+                paid_at: nowIso,
+              })
+              .in(
+                "id",
+                pendingRows.map((r) => r.id)
+              );
+            if (nonPendingRows.length > 0) {
+              await admin
+                .from("booking_payments")
+                .update(metaUpdate)
+                .in(
+                  "id",
+                  nonPendingRows.map((r) => r.id)
+                );
+            }
+
+            const affectedIds = [
+              ...new Set(ledgerRows.map((r) => r.booking_id)),
+            ];
+            for (const bookingId of affectedIds) {
+              await recomputeBookingRollup(bookingId);
+            }
+
+            let groupIdToConfirm = matchedGroupId;
+            if (!groupIdToConfirm) {
+              const { data: bookingRow } = await admin
+                .from("bookings")
+                .select("booking_group_id")
+                .eq("id", ledgerRow.booking_id)
+                .maybeSingle();
+              if (bookingRow?.booking_group_id) {
+                groupIdToConfirm = String(bookingRow.booking_group_id);
+              }
+            }
+            if (groupIdToConfirm) {
+              await admin
+                .from("booking_groups")
+                .update({
+                  status: "confirmed",
+                  square_payment_id: sqPaymentId || undefined,
+                  updated_at: nowIso,
+                })
+                .eq("id", groupIdToConfirm)
+                .neq("status", "confirmed");
+            }
+          } else if (reconciliation === "fail-pending") {
+            const failStatus = sqStatus === "CANCELED" ? "canceled" : "failed";
+            await admin
+              .from("booking_payments")
+              .update({
+                ...metaUpdate,
+                status: failStatus,
+              })
+              .in(
+                "id",
+                ledgerRows.map((r) => r.id)
+              );
+            for (const bookingId of [
+              ...new Set(ledgerRows.map((r) => r.booking_id)),
+            ]) {
+              await recomputeBookingRollup(bookingId);
+            }
+          } else {
+            await admin
+              .from("booking_payments")
+              .update(metaUpdate)
+              .in(
+                "id",
+                ledgerRows.map((r) => r.id)
+              );
+          }
           affectedBookingId = ledgerRow.booking_id;
         } else if (ledgerRow) {
           affectedBookingId = ledgerRow.booking_id;

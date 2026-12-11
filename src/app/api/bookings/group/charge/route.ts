@@ -41,6 +41,7 @@ import {
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
 import {
   planGroupChargeCompensation,
+  resolveCapturedMoneyForRollback,
   resolveGroupChargeIdempotency,
   resolvePromoClaimRelease,
   verifySquarePaymentAmount,
@@ -659,10 +660,16 @@ export async function POST(request: NextRequest) {
       }
 
       // From here on, money has moved: record capture BEFORE any further
-      // validation so the catch block refunds instead of abandoning it.
+      // validation using Square's actual captured amount/currency so an
+      // amount-mismatch rollback refunds what Square actually took.
+      const capturedMoney = resolveCapturedMoneyForRollback({
+        amountMoney: sqPayment.amountMoney,
+        fallbackAmountCents: groupChargeNowCents,
+        fallbackCurrency: currency,
+      });
       capturedSquarePaymentId = sqPayment.id ?? null;
-      capturedAmountCents = groupChargeNowCents;
-      capturedCurrency = currency;
+      capturedAmountCents = capturedMoney.amountCents;
+      capturedCurrency = capturedMoney.currency;
 
       const verification = verifySquarePaymentAmount({
         amountMoney: sqPayment.amountMoney,
