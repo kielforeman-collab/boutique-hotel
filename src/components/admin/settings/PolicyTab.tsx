@@ -111,6 +111,30 @@ export default function PolicyTab({
             className="h-5 w-5 accent-amber-600"
           />
         </label>
+
+        <label className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+          <div>
+            <p className="text-sm font-bold text-slate-900">
+              Allow Yesterday Check-In Grace
+            </p>
+            <p className="text-xs text-slate-500">
+              Lets guests book a check-in dated yesterday (UTC) — covers
+              late-night local bookings after UTC midnight. Turn off to
+              require check-in today or later.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.allow_yesterday_checkin_grace}
+            onChange={(e) =>
+              setSettings((p) => ({
+                ...p,
+                allow_yesterday_checkin_grace: e.target.checked,
+              }))
+            }
+            className="h-5 w-5 accent-amber-600"
+          />
+        </label>
       </div>
     </section>
   );

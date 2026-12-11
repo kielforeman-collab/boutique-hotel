@@ -15,12 +15,28 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export function parseAndValidateStayDates(
   checkIn: string,
   checkOut: string,
-  options: number | { maxNights?: number; allowPastCheckIn?: boolean } = 60
+  options:
+    | number
+    | {
+        maxNights?: number;
+        allowPastCheckIn?: boolean;
+        /**
+         * Audit #2 D5: admin-configurable yesterday check-in grace
+         * (hotel_settings.allow_yesterday_checkin_grace, default on).
+         * When off, check-in must be today (UTC) or later.
+         */
+        yesterdayGrace?: boolean;
+        /** Injectable clock for tests. */
+        nowMs?: number;
+      } = 60
 ): { ok: true; nights: number } | { ok: false; error: string } {
   const maxNights =
     typeof options === "number" ? options : (options.maxNights ?? 60);
   const allowPastCheckIn =
     typeof options === "number" ? false : Boolean(options.allowPastCheckIn);
+  const yesterdayGrace =
+    typeof options === "number" ? true : options.yesterdayGrace !== false;
+  const nowMs = typeof options === "number" ? undefined : options.nowMs;
 
   if (!ISO_DATE_RE.test(checkIn) || !ISO_DATE_RE.test(checkOut)) {
     return { ok: false, error: "Please select valid check-in and check-out dates." };
@@ -34,10 +50,17 @@ export function parseAndValidateStayDates(
   }
 
   if (!allowPastCheckIn) {
-    // Compare against today's UTC date minus 1 day grace for western timezones
-    const now = new Date();
+    // Compare against today's UTC date, minus the 1-day grace for western
+    // timezones when the admin option is on (D5, default on): a guest in
+    // Vancouver booking late at night still sees "today" locally while UTC
+    // has already rolled over.
+    const now = nowMs !== undefined ? new Date(nowMs) : new Date();
     const minAllowed = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1)
+      Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate() - (yesterdayGrace ? 1 : 0)
+      )
     );
     if (start < minAllowed) {
       return { ok: false, error: "Check-in date cannot be in the past." };

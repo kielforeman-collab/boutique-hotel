@@ -175,3 +175,23 @@ export function validateSuiteOccupancy(params: {
 
   return { ok: true };
 }
+
+/**
+ * Audit #2 F6 (group parity low): only attach a booking to the signed-in
+ * account when the session email matches the guest email on the booking.
+ * Attaching on session presence alone polluted the account with bookings
+ * made for someone else and skewed idempotency ownership checks. A
+ * mismatch still books — as a guest checkout (user_id null).
+ */
+export function resolveAttachedUserId(params: {
+  sessionUserId: string | null | undefined;
+  sessionEmail: string | null | undefined;
+  guestEmail: string;
+}): string | null {
+  if (!params.sessionUserId) return null;
+  const sessionEmail = normalizeGuestEmail(params.sessionEmail ?? "");
+  if (!sessionEmail) return null;
+  return sessionEmail === normalizeGuestEmail(params.guestEmail)
+    ? params.sessionUserId
+    : null;
+}

@@ -46,3 +46,53 @@ export function validateGroupRoomIds(
   }
   return { ok: true, roomIds: unique };
 }
+
+/**
+ * Audit #2 F6 (group parity low): group charge skipped the occupancy
+ * validation single charge applies. The group request carries one party
+ * size for the whole order (no per-suite split in the UI), so the party
+ * must fit the suites' combined limits — the per-suite analogue of
+ * validateSuiteOccupancy summed across the group.
+ */
+export function validateGroupOccupancy(params: {
+  adults: number;
+  children: number;
+  suites: Array<{ maxAdults: number; maxChildren: number; capacity: number }>;
+}): { ok: true } | { ok: false; error: string } {
+  let maxAdults = 0;
+  let maxChildren = 0;
+  let capacity = 0;
+  for (const suite of params.suites) {
+    const suiteMaxAdults = Math.max(1, Number(suite.maxAdults || 2));
+    const suiteMaxChildren = Math.max(0, Number(suite.maxChildren || 0));
+    maxAdults += suiteMaxAdults;
+    maxChildren += suiteMaxChildren;
+    capacity += Math.max(
+      suiteMaxAdults,
+      Number(suite.capacity || suiteMaxAdults + suiteMaxChildren)
+    );
+  }
+
+  if (params.adults > maxAdults) {
+    return {
+      ok: false,
+      error: `The selected suites accommodate up to ${maxAdults} adult${maxAdults === 1 ? "" : "s"} in total.`,
+    };
+  }
+  if (params.children > maxChildren) {
+    return {
+      ok: false,
+      error:
+        maxChildren === 0
+          ? "The selected suites are configured for adult guests only."
+          : `The selected suites accommodate up to ${maxChildren} child${maxChildren === 1 ? "" : "ren"} in total.`,
+    };
+  }
+  if (params.adults + params.children > capacity) {
+    return {
+      ok: false,
+      error: `The selected suites have a maximum total occupancy of ${capacity} guests.`,
+    };
+  }
+  return { ok: true };
+}

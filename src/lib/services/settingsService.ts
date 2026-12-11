@@ -166,6 +166,10 @@ function normalizeSettingsRow(row: Record<string, unknown> | null): PublicHotelS
       typeof row.housekeeping_daily_digest_enabled === "boolean"
         ? row.housekeeping_daily_digest_enabled
         : DEFAULT_HOTEL_SETTINGS.housekeeping_daily_digest_enabled,
+    allow_yesterday_checkin_grace:
+      typeof row.allow_yesterday_checkin_grace === "boolean"
+        ? row.allow_yesterday_checkin_grace
+        : DEFAULT_HOTEL_SETTINGS.allow_yesterday_checkin_grace,
     secret_hints:
       row.secret_hints && typeof row.secret_hints === "object"
         ? (row.secret_hints as SecretHints)

@@ -194,3 +194,82 @@ export function aggregateGuestCrmProfiles(params: {
 
   return result;
 }
+
+export interface GuestCrmQueryResult {
+  /** The single page of guests to ship to the browser. */
+  pageGuests: GuestCrmProfile[];
+  totalMatching: number;
+  totalPages: number;
+  /** 1-based, clamped into range. */
+  page: number;
+  pageSize: number;
+  /** KPIs over ALL guests, not just the matching page. */
+  kpis: {
+    totalGuests: number;
+    vipCount: number;
+    returningCount: number;
+    standardCount: number;
+    totalNetSpendCents: number;
+  };
+}
+
+/**
+ * Audit #2 F6 (CRM data-volume low): search, tier filter, and pagination
+ * run server-side so the browser receives one page of aggregated profiles
+ * instead of every guest. Matching semantics mirror the old client filter.
+ */
+export function queryGuestCrmProfiles(
+  guests: GuestCrmProfile[],
+  params: {
+    query?: string;
+    tier?: "all" | VipTier;
+    page?: number;
+    pageSize?: number;
+  } = {}
+): GuestCrmQueryResult {
+  const pageSize = Math.max(1, Math.floor(params.pageSize ?? 25) || 25);
+  const q = (params.query ?? "").trim().toLowerCase();
+  const tier = params.tier ?? "all";
+
+  const matching = guests.filter((g) => {
+    if (tier !== "all" && g.vipTier !== tier) return false;
+    if (!q) return true;
+    return (
+      g.fullName.toLowerCase().includes(q) ||
+      g.email.toLowerCase().includes(q) ||
+      g.phone.toLowerCase().includes(q) ||
+      g.preferencesNotes.toLowerCase().includes(q) ||
+      (g.favoriteSuite || "").toLowerCase().includes(q)
+    );
+  });
+
+  const totalMatching = matching.length;
+  const totalPages = Math.max(1, Math.ceil(totalMatching / pageSize));
+  const requestedPage = Math.floor(params.page ?? 1) || 1;
+  const page = Math.min(Math.max(1, requestedPage), totalPages);
+  const start = (page - 1) * pageSize;
+
+  let vipCount = 0;
+  let returningCount = 0;
+  let totalNetSpendCents = 0;
+  for (const g of guests) {
+    if (g.vipTier === "vip") vipCount += 1;
+    else if (g.vipTier === "returning") returningCount += 1;
+    totalNetSpendCents += g.lifetimeNetSpendCents;
+  }
+
+  return {
+    pageGuests: matching.slice(start, start + pageSize),
+    totalMatching,
+    totalPages,
+    page,
+    pageSize,
+    kpis: {
+      totalGuests: guests.length,
+      vipCount,
+      returningCount,
+      standardCount: guests.length - vipCount - returningCount,
+      totalNetSpendCents,
+    },
+  };
+}

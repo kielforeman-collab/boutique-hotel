@@ -131,7 +131,10 @@ export async function GET(request: NextRequest) {
     let requestedNights = 0;
 
     if (hasDates) {
-      const check = parseAndValidateStayDates(checkIn, checkOut, 365);
+      const check = parseAndValidateStayDates(checkIn, checkOut, {
+        maxNights: 365,
+        yesterdayGrace: settings.allow_yesterday_checkin_grace,
+      });
       if (!check.ok) {
         globalDateError = check.error;
       } else {

@@ -15,6 +15,8 @@ import {
   resolveVoucherDisputeAction,
   resolveVoucherLedgerFailure,
   resolveVoucherPurchaseIdempotency,
+  resolveWebhookClaim,
+  WEBHOOK_RECEIVED_RECLAIM_MS,
   shouldRotateIdempotencyKey,
   verifySquarePaymentAmount,
 } from "../paymentUtils.ts";
@@ -711,6 +713,67 @@ describe("promo claim/release decisions (audit #2 B3)", () => {
     assert.equal(
       resolvePromoClaimRelease({ claimed: false, outcome: "failed" }),
       "nothing-claimed"
+    );
+  });
+});
+
+describe("resolveWebhookClaim (audit #2 F6 stale-received sweep)", () => {
+  const nowMs = Date.UTC(2026, 11, 11, 12, 0, 0);
+
+  it("reclaims a received row older than the reclaim window", () => {
+    assert.equal(
+      resolveWebhookClaim({
+        existingStatus: "received",
+        receivedAtMs: nowMs - WEBHOOK_RECEIVED_RECLAIM_MS,
+        nowMs,
+      }),
+      "reclaim-stale-received"
+    );
+    assert.equal(
+      resolveWebhookClaim({
+        existingStatus: "received",
+        receivedAtMs: nowMs - WEBHOOK_RECEIVED_RECLAIM_MS - 60_000,
+        nowMs,
+      }),
+      "reclaim-stale-received"
+    );
+  });
+
+  it("treats a fresh received row as a duplicate (concurrent delivery)", () => {
+    assert.equal(
+      resolveWebhookClaim({
+        existingStatus: "received",
+        receivedAtMs: nowMs - 1_000,
+        nowMs,
+      }),
+      "duplicate"
+    );
+  });
+
+  it("never reclaims processed rows or rows without a timestamp", () => {
+    assert.equal(
+      resolveWebhookClaim({
+        existingStatus: "processed",
+        receivedAtMs: nowMs - 86_400_000,
+        nowMs,
+      }),
+      "duplicate"
+    );
+    assert.equal(
+      resolveWebhookClaim({
+        existingStatus: "received",
+        receivedAtMs: null,
+        nowMs,
+      }),
+      "duplicate"
+    );
+    assert.equal(
+      resolveWebhookClaim({
+        existingStatus: undefined,
+        receivedAtMs: nowMs - 86_400_000,
+        nowMs,
+      }),
+      "duplicate"
     );
   });
 });

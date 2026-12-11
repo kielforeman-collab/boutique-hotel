@@ -298,3 +298,19 @@ export function canGuestPostMessage(params: {
   }
   return { allowed: true };
 }
+
+/**
+ * Audit #2 F6 (scheduled-messages low): only a Postgres unique violation
+ * (23505, the booking_id+template_slug dedupe index) means "already sent".
+ * Any other insert error is a real DB failure and must surface as failed —
+ * treating every error as dedupe masked outages and silently dropped
+ * scheduled messages.
+ */
+export type ScheduledMessageInsertOutcome = "inserted" | "duplicate" | "failed";
+
+export function classifyScheduledMessageInsertError(
+  error: { code?: string | null } | null | undefined
+): ScheduledMessageInsertOutcome {
+  if (!error) return "inserted";
+  return error.code === "23505" ? "duplicate" : "failed";
+}

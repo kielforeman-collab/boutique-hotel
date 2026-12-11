@@ -106,11 +106,10 @@ export async function GET(
 
     if (checkIn && checkOut) {
       const maxSuiteNights = Math.max(1, Number(room.max_nights ?? 60) || 60);
-      const dateCheck = parseAndValidateStayDates(
-        checkIn,
-        checkOut,
-        maxSuiteNights
-      );
+      const dateCheck = parseAndValidateStayDates(checkIn, checkOut, {
+        maxNights: maxSuiteNights,
+        yesterdayGrace: settings.allow_yesterday_checkin_grace,
+      });
       if (!dateCheck.ok) {
         available = false;
         dateError = dateCheck.error;

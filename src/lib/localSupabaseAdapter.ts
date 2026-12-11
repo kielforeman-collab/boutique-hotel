@@ -1344,6 +1344,22 @@ export function createLocalSupabaseAdapter(options?: {
           error: null,
         };
       }
+      if (fnName === "purge_old_email_logs") {
+        // Audit #2 F6: mirror the 90-day retention RPC.
+        const db = readDb();
+        const retentionDays = Math.max(
+          1,
+          Number(args.p_retention_days ?? 90) || 90
+        );
+        const cutoffMs = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+        const before = db.email_logs.length;
+        db.email_logs = db.email_logs.filter(
+          (r) => Date.parse(String(r.created_at)) >= cutoffMs
+        );
+        const deleted = before - db.email_logs.length;
+        if (deleted > 0) writeDb(db);
+        return { data: deleted, error: null };
+      }
       if (fnName === "purge_expired_rate_limits") {
         const db = readDb();
         const nowMs = Date.now();

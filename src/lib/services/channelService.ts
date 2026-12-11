@@ -6,6 +6,7 @@ import { createAdminClient } from "@/utils/supabase/admin";
 import {
   isPrivateOrReservedIp,
   parseIcalEvents,
+  resolveCronAuthMode,
   validateExternalIcalUrl,
 } from "@/lib/services/channelUtils";
 import type { ChannelConnectionRecord } from "@/lib/types/pms";
@@ -157,12 +158,15 @@ export async function verifyCronSyncBearer(
   const token = authHeader.slice(7).trim();
   if (!token) return false;
 
+  // Audit #2 F6: one authoritative credential at a time. CRON_SECRET, when
+  // configured, is the only accepted credential so rotating it revokes the
+  // Vault token; unset it to fall back to the Vault hash.
   const envCronSecret = process.env.CRON_SECRET?.trim();
-  if (
-    envCronSecret &&
-    timingSafeHexEqual(sha256Hex(envCronSecret), sha256Hex(token))
-  ) {
-    return true;
+  if (resolveCronAuthMode(envCronSecret) === "env-secret") {
+    return timingSafeHexEqual(
+      sha256Hex(envCronSecret as string),
+      sha256Hex(token)
+    );
   }
 
   const storedHash = await readNamedSecret(CHANNEL_VAULT_KEYS.cron_token_hash);

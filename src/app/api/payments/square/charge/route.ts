@@ -24,6 +24,7 @@ import {
   generateConfirmationCode,
   GuestDetailsSchema,
   normalizeGuestEmail,
+  resolveAttachedUserId,
   validateSuiteOccupancy,
 } from "@/lib/services/guestBookingUtils";
 import {
@@ -172,13 +173,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Validate dates & load active Square runtime config from GUI settings + Vault
-    const dateCheck = parseAndValidateStayDates(checkIn, checkOut);
+    // 2. Load active Square runtime config from GUI settings + Vault, then
+    // validate dates (D5 yesterday-grace is an admin setting).
+    const { client: squareClient, config } = await getActiveSquareContext();
+    const dateCheck = parseAndValidateStayDates(checkIn, checkOut, {
+      yesterdayGrace: config.settings.allow_yesterday_checkin_grace,
+    });
     if (!dateCheck.ok) {
       return NextResponse.json({ error: dateCheck.error }, { status: 400 });
     }
-
-    const { client: squareClient, config } = await getActiveSquareContext();
     if (!config.settings.enable_web_payments_sdk) {
       return NextResponse.json(
         { error: "Embedded card payments are currently disabled." },
@@ -402,7 +405,12 @@ export async function POST(request: NextRequest) {
       .from("bookings")
       .insert({
         room_id: room.id,
-        user_id: user?.id ?? null,
+        // Audit #2 F6: attach account only when session email matches.
+        user_id: resolveAttachedUserId({
+          sessionUserId: user?.id,
+          sessionEmail: user?.email,
+          guestEmail: resolvedEmail,
+        }),
         confirmation_code: confirmationCode,
         guest_name: resolvedName,
         guest_email: resolvedEmail,

@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildBookingThreads,
+  classifyScheduledMessageInsertError,
   buildConciergeMessageEmail,
   canGuestPostMessage,
   DEFAULT_MESSAGE_TEMPLATES,
@@ -188,5 +189,24 @@ describe("messagingUtils F5b guest posting gate", () => {
     });
     assert.equal(gate.allowed, false);
     assert.match(gate.reason ?? "", /30 days/);
+  });
+});
+
+describe("classifyScheduledMessageInsertError (audit #2 F6)", () => {
+  it("treats only 23505 as dedupe; other errors are real failures", () => {
+    assert.equal(classifyScheduledMessageInsertError(null), "inserted");
+    assert.equal(
+      classifyScheduledMessageInsertError({ code: "23505" }),
+      "duplicate"
+    );
+    assert.equal(
+      classifyScheduledMessageInsertError({ code: "23503" }),
+      "failed"
+    );
+    assert.equal(classifyScheduledMessageInsertError({}), "failed");
+    assert.equal(
+      classifyScheduledMessageInsertError({ code: null }),
+      "failed"
+    );
   });
 });

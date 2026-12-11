@@ -50,8 +50,11 @@ export async function GET(request: NextRequest) {
     ]);
 
     if (roomsRes.error) {
+      logger.error("Channel API availability rooms error", {
+        error: roomsRes.error.message,
+      });
       return NextResponse.json(
-        { error: roomsRes.error.message },
+        { error: "Failed to load suite availability." },
         { status: 500 }
       );
     }

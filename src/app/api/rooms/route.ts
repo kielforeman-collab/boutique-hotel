@@ -6,6 +6,7 @@ import {
   normalizeRoomRecord,
 } from "@/lib/services/roomUtils";
 import type { ConnectedRoomSummary } from "@/lib/types/rooms";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,7 +46,12 @@ export async function GET(request: NextRequest) {
         : await admin.from("rooms").select("*").eq("slug", idOrSlug).maybeSingle();
 
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        // Audit #2 F6: log raw DB errors, return generic client messages.
+        logger.error("Room lookup error", { error: error.message });
+        return NextResponse.json(
+          { error: "Failed to load suite." },
+          { status: 500 }
+        );
       }
       if (!data) {
         return NextResponse.json({ error: "Room not found" }, { status: 404 });
@@ -132,8 +138,9 @@ export async function GET(request: NextRequest) {
     ]);
 
     if (roomsRes.error) {
+      logger.error("Rooms list error", { error: roomsRes.error.message });
       return NextResponse.json(
-        { error: roomsRes.error.message },
+        { error: "Failed to load suites." },
         { status: 500 }
       );
     }
@@ -195,10 +202,9 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ rooms: hydrated }, { headers });
   } catch (err) {
+    logger.error("Rooms route error", { error: err });
     return NextResponse.json(
-      {
-        error: err instanceof Error ? err.message : "Failed to load suites.",
-      },
+      { error: "Failed to load suites." },
       { status: 500 }
     );
   }

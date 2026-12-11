@@ -623,3 +623,33 @@ export function resolvePromoClaimRelease(params: {
   if (!params.claimed) return "nothing-claimed";
   return params.outcome === "failed" ? "release" : "keep-claimed";
 }
+
+/**
+ * Audit #2 F6 (Dec 7 B1 residual): a square_webhook_events row stuck in
+ * "received" means a previous delivery claimed the event then died before
+ * marking it processed (crash/timeout between claim and completion, where
+ * the catch-rollback never ran). Square retries the delivery; treating the
+ * stale row as a permanent duplicate would silently drop the event. Rows
+ * older than the reclaim window may be reclaimed and reprocessed — every
+ * handler branch is idempotent (monotonic ledger guards, void-if-needed).
+ */
+export const WEBHOOK_RECEIVED_RECLAIM_MS = 5 * 60 * 1000;
+
+export type WebhookClaimDecision = "duplicate" | "reclaim-stale-received";
+
+export function resolveWebhookClaim(params: {
+  existingStatus: string | null | undefined;
+  receivedAtMs: number | null | undefined;
+  nowMs: number;
+  reclaimAfterMs?: number;
+}): WebhookClaimDecision {
+  if (params.existingStatus !== "received") return "duplicate";
+  const receivedAtMs = params.receivedAtMs;
+  if (receivedAtMs === null || receivedAtMs === undefined || Number.isNaN(receivedAtMs)) {
+    return "duplicate";
+  }
+  const reclaimAfterMs = params.reclaimAfterMs ?? WEBHOOK_RECEIVED_RECLAIM_MS;
+  return params.nowMs - receivedAtMs >= reclaimAfterMs
+    ? "reclaim-stale-received"
+    : "duplicate";
+}

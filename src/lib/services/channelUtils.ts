@@ -429,3 +429,20 @@ export function buildGoogleAvailabilityXml(params: {
   lines.push("</transaction>", "");
   return lines.join("\n");
 }
+
+/**
+ * Audit #2 F6 (cron dual-credential low): exactly one cron credential is
+ * authoritative at a time. When CRON_SECRET is configured it is the ONLY
+ * accepted credential, so rotating it cleanly revokes the Vault token (and
+ * vice versa: unset CRON_SECRET to fall back to the Vault hash). Accepting
+ * both simultaneously meant rotating one never revoked the other.
+ */
+export type CronAuthMode = "env-secret" | "vault-token";
+
+export function resolveCronAuthMode(
+  envCronSecret: string | null | undefined
+): CronAuthMode {
+  return envCronSecret && envCronSecret.trim().length > 0
+    ? "env-secret"
+    : "vault-token";
+}

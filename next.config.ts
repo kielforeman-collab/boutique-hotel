@@ -2,6 +2,16 @@ import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV !== "production";
 
+// CSP notes (audit #2 F6):
+// - script-src/style-src keep 'unsafe-inline': the Square Web Payments SDK
+//   injects inline scripts/styles and Next.js emits inline bootstrap
+//   scripts. Dropping it requires per-request nonces via middleware, which
+//   forces dynamic rendering on every page (losing static/ISR caching) —
+//   deferred as its own change, not a low-sweep item. Everything else is
+//   locked down: default-src 'self', frame-ancestors 'self', base-uri
+//   'self', form-action allowlist, connect-src limited to Supabase/Square/
+//   Google Pay, and object-src falls back to default-src 'self'.
+// - 'unsafe-eval' is dev-only (React Fast Refresh); production omits it.
 const squareCsp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://sandbox.web.squarecdn.com https://web.squarecdn.com https://pay.google.com`,
@@ -19,13 +29,10 @@ const nextConfig: NextConfig = {
   compress: true,
   poweredByHeader: false,
   experimental: {
-    optimizePackageImports: [
-      "lucide-react",
-      "radix-ui",
-      "@radix-ui/react-avatar",
-      "@radix-ui/react-dropdown-menu",
-      "@radix-ui/react-slot",
-    ],
+    // @radix-ui/* entries removed (audit #2 F6): Radix was unified to the
+    // single `radix-ui` package in quality Phase A; the scoped packages are
+    // no longer dependencies.
+    optimizePackageImports: ["lucide-react", "radix-ui"],
   },
   images: {
     formats: ["image/avif", "image/webp"],
