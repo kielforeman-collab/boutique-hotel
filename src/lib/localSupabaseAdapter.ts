@@ -767,6 +767,19 @@ class LocalQueryBuilder {
     return this;
   }
 
+  like(col: string, pattern: string) {
+    const regex = new RegExp(
+      "^" +
+        pattern
+          .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+          .replace(/%/g, ".*")
+          .replace(/_/g, ".") +
+        "$"
+    );
+    this.filters.push((row) => regex.test(String(row[col] ?? "")));
+    return this;
+  }
+
   gte(col: string, val: unknown) {
     this.filters.push((row) => String(row[col] ?? "") >= String(val ?? ""));
     return this;

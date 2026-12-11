@@ -37,7 +37,10 @@ import {
   restoreGiftVouchersForBooking,
 } from "@/lib/services/voucherService";
 import { evaluateGiftVoucherApplication } from "@/lib/services/voucherUtils";
-import { resolveChargeIdempotency } from "@/lib/services/paymentUtils";
+import {
+  resolveChargeIdempotency,
+  resolveVoucherLedgerFailure,
+} from "@/lib/services/paymentUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
 import { logger } from "@/lib/logger";
 
@@ -459,18 +462,64 @@ export async function POST(request: NextRequest) {
 
       const voucherLedgerKey =
         cardChargeCents === 0 ? idempotencyKey : crypto.randomUUID();
-      await admin.from("booking_payments").insert({
-        booking_id: booking.id,
-        kind: paymentKind,
-        method: "gift_voucher",
-        status: "completed",
-        currency: pricing.currency,
-        amount_cents: voucherAppliedCents,
-        idempotency_key: voucherLedgerKey,
-        card_brand: "GIFT_VOUCHER",
-        card_last_4: voucherRecord.code.slice(-4),
-        paid_at: new Date().toISOString(),
-      });
+      const { error: voucherLedgerErr } = await admin
+        .from("booking_payments")
+        .insert({
+          booking_id: booking.id,
+          kind: paymentKind,
+          method: "gift_voucher",
+          status: "completed",
+          currency: pricing.currency,
+          amount_cents: voucherAppliedCents,
+          idempotency_key: voucherLedgerKey,
+          card_brand: "GIFT_VOUCHER",
+          card_last_4: voucherRecord.code.slice(-4),
+          paid_at: new Date().toISOString(),
+        });
+      if (voucherLedgerErr) {
+        // Audit #2 B2: voucher already redeemed but ledger write failed.
+        // Restore the voucher and fail — never return "confirmed" with a
+        // pending_payment booking or an undercounted split-tender total.
+        logger.error("Gift voucher ledger insert failed", {
+          bookingId: booking.id,
+          error: voucherLedgerErr.message,
+        });
+        const failure = resolveVoucherLedgerFailure({
+          redeemedVoucherCents,
+        });
+        if (failure.restoreVoucher) {
+          try {
+            await restoreGiftVouchersForBooking({
+              bookingId: booking.id,
+              targetRestoreCents: redeemedVoucherCents,
+              note: "Automatic rollback after voucher ledger failure",
+            });
+            redeemedVoucherCents = 0;
+          } catch (restoreErr) {
+            logger.error("Failed to restore gift voucher after ledger failure", {
+              bookingId: booking.id,
+              error: restoreErr,
+            });
+          }
+        }
+        await admin
+          .from("bookings")
+          .update({
+            status: "failed",
+            payment_status: "failed",
+            expires_at: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", booking.id);
+        createdBookingId = null;
+        return NextResponse.json(
+          {
+            error:
+              "Your gift voucher could not be applied. No charge was made — please try again.",
+          },
+          { status: failure.statusCode }
+        );
+      }
     }
 
     // 4c. $0 Square Bypass when gift voucher covers 100% of due-today amount

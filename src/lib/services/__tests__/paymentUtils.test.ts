@@ -3,13 +3,17 @@ import assert from "node:assert/strict";
 import {
   computePaymentRefundable,
   mapSquareRefundStatus,
+  planGroupChargeCompensation,
   planGroupDashboardRefund,
   resolveCancelFailureRecovery,
   resolveChargeIdempotency,
+  resolveGroupChargeIdempotency,
   resolveLedgerPaymentStatus,
   resolveRefundPaymentStatus,
   resolveVoucherDisputeAction,
+  resolveVoucherLedgerFailure,
   resolveVoucherPurchaseIdempotency,
+  shouldRotateIdempotencyKey,
   verifySquarePaymentAmount,
 } from "../paymentUtils.ts";
 
@@ -486,5 +490,165 @@ describe("planGroupDashboardRefund (audit #2 F1 group webhook)", () => {
       }),
       [{ bookingPaymentId: "pay-1", bookingId: "booking-1", amountCents: 12345 }]
     );
+  });
+});
+
+describe("resolveGroupChargeIdempotency (audit #2 B1)", () => {
+  const bookings = [
+    { user_id: "user-1", guest_email: "Guest@Example.ca" },
+    { user_id: "user-1", guest_email: "Guest@Example.ca" },
+  ];
+  const rows = (statuses: string[]) =>
+    statuses.map((status, i) => ({ booking_id: `booking-${i}`, status }));
+
+  it("proceeds when the idempotency key is new", () => {
+    assert.deepEqual(
+      resolveGroupChargeIdempotency({
+        existingRows: [],
+        existingBookings: [],
+        requesterUserId: null,
+        requesterEmail: "guest@example.ca",
+      }),
+      { kind: "proceed", staleRowBookingIds: [] }
+    );
+  });
+
+  it("replays a completed group for the guest email owner", () => {
+    assert.deepEqual(
+      resolveGroupChargeIdempotency({
+        existingRows: rows(["completed", "completed"]),
+        existingBookings: bookings,
+        requesterUserId: null,
+        requesterEmail: "guest@example.ca",
+      }),
+      { kind: "replay-completed" }
+    );
+  });
+
+  it("replays a completed group for the signed-in owner", () => {
+    assert.deepEqual(
+      resolveGroupChargeIdempotency({
+        existingRows: rows(["completed", "partially_refunded"]),
+        existingBookings: bookings,
+        requesterUserId: "user-1",
+        requesterEmail: "someone-else@example.ca",
+      }),
+      { kind: "replay-completed" }
+    );
+  });
+
+  it("rejects a foreign replay without leaking the group", () => {
+    assert.deepEqual(
+      resolveGroupChargeIdempotency({
+        existingRows: rows(["completed", "completed"]),
+        existingBookings: bookings,
+        requesterUserId: "user-2",
+        requesterEmail: "attacker@example.ca",
+      }),
+      { kind: "reject-foreign" }
+    );
+  });
+
+  it("rejects while any leg is still pending (in-flight attempt)", () => {
+    assert.deepEqual(
+      resolveGroupChargeIdempotency({
+        existingRows: rows(["completed", "pending"]),
+        existingBookings: bookings,
+        requesterUserId: null,
+        requesterEmail: "guest@example.ca",
+      }),
+      { kind: "reject-pending" }
+    );
+  });
+
+  it("proceeds after a compensated failure, naming stale rows to clear", () => {
+    assert.deepEqual(
+      resolveGroupChargeIdempotency({
+        existingRows: rows(["refunded", "failed"]),
+        existingBookings: bookings,
+        requesterUserId: null,
+        requesterEmail: "guest@example.ca",
+      }),
+      { kind: "proceed", staleRowBookingIds: ["booking-0", "booking-1"] }
+    );
+  });
+});
+
+describe("planGroupChargeCompensation (audit #2 B1/B2)", () => {
+  it("marks failed when nothing was captured", () => {
+    assert.equal(
+      planGroupChargeCompensation({ capturedSquarePaymentId: null }),
+      "mark-failed"
+    );
+  });
+
+  it("refunds first when Square captured before the failure", () => {
+    assert.equal(
+      planGroupChargeCompensation({ capturedSquarePaymentId: "sq-1" }),
+      "refund-then-mark-failed"
+    );
+  });
+
+  it("marks failed once the compensating refund lands", () => {
+    assert.equal(
+      planGroupChargeCompensation({
+        capturedSquarePaymentId: "sq-1",
+        compensatingRefundSucceeded: true,
+      }),
+      "mark-failed"
+    );
+  });
+
+  it("parks in needs-recovery when the compensating refund fails", () => {
+    assert.equal(
+      planGroupChargeCompensation({
+        capturedSquarePaymentId: "sq-1",
+        compensatingRefundSucceeded: false,
+      }),
+      "needs-recovery"
+    );
+  });
+});
+
+describe("resolveVoucherLedgerFailure (audit #2 B2)", () => {
+  it("restores the voucher and fails the request, never false success", () => {
+    assert.deepEqual(
+      resolveVoucherLedgerFailure({ redeemedVoucherCents: 5000 }),
+      { restoreVoucher: true, statusCode: 500 }
+    );
+  });
+
+  it("still fails the request when nothing was redeemed", () => {
+    assert.deepEqual(resolveVoucherLedgerFailure({ redeemedVoucherCents: 0 }), {
+      restoreVoucher: false,
+      statusCode: 500,
+    });
+  });
+});
+
+describe("shouldRotateIdempotencyKey (audit #2 B6)", () => {
+  it("rotates on success and on cart/amount change", () => {
+    assert.equal(shouldRotateIdempotencyKey({ succeeded: true }), true);
+    assert.equal(shouldRotateIdempotencyKey({ cartChanged: true }), true);
+  });
+
+  it("rotates on definitive pre-capture decline/validation", () => {
+    assert.equal(shouldRotateIdempotencyKey({ status: 402 }), true);
+    assert.equal(shouldRotateIdempotencyKey({ status: 400 }), true);
+  });
+
+  it("rotates when the server flags the key as burned", () => {
+    assert.equal(
+      shouldRotateIdempotencyKey({ status: 409, canRotateKey: true }),
+      true
+    );
+  });
+
+  it("retains across ambiguous failures so retry hits idempotency", () => {
+    assert.equal(shouldRotateIdempotencyKey({ status: null }), false);
+    assert.equal(shouldRotateIdempotencyKey({ status: 500 }), false);
+    assert.equal(shouldRotateIdempotencyKey({ status: 409 }), false);
+    assert.equal(shouldRotateIdempotencyKey({ status: 429 }), false);
+    assert.equal(shouldRotateIdempotencyKey({}), false);
   });
 });
