@@ -37,6 +37,7 @@ import {
   restoreGiftVouchersForBooking,
 } from "@/lib/services/voucherService";
 import { evaluateGiftVoucherApplication } from "@/lib/services/voucherUtils";
+import { resolveChargeIdempotency } from "@/lib/services/paymentUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
 
 export const runtime = "nodejs";
@@ -197,39 +198,34 @@ export async function POST(request: NextRequest) {
         .eq("id", existingPayment.booking_id)
         .maybeSingle();
 
-      const ownerMatchesUser = Boolean(
-        user &&
-          existingBooking?.user_id &&
-          String(existingBooking.user_id) === user.id
-      );
-      const ownerMatchesEmail = Boolean(
-        existingBooking?.guest_email &&
-          normalizeGuestEmail(String(existingBooking.guest_email)) ===
-            resolvedEmail
-      );
+      const decision = resolveChargeIdempotency({
+        existingPayment,
+        existingBooking,
+        requesterUserId: user?.id ?? null,
+        requesterEmail: resolvedEmail,
+      });
 
-      if (!existingBooking || (!ownerMatchesUser && !ownerMatchesEmail)) {
+      if (decision.kind === "reject-foreign") {
         return NextResponse.json(
           { error: "This payment reference belongs to another session. Please refresh and try again." },
           { status: 409 }
         );
       }
 
-      if (existingPayment.status === "completed") {
-        const emailForToken = existingBooking.guest_email || resolvedEmail;
+      if (decision.kind === "replay-completed") {
         return NextResponse.json({
           success: true,
-          bookingId: existingPayment.booking_id,
-          confirmationCode: existingBooking.confirmation_code || null,
+          bookingId: decision.bookingId,
+          confirmationCode: decision.confirmationCode,
           guestToken: signGuestBookingToken({
-            bookingId: String(existingPayment.booking_id),
-            guestEmail: emailForToken,
+            bookingId: decision.bookingId,
+            guestEmail: decision.emailForToken,
           }),
-          receiptUrl: existingPayment.receipt_url,
+          receiptUrl: decision.receiptUrl,
         });
       }
 
-      if (existingPayment.status === "pending") {
+      if (decision.kind === "reject-pending") {
         return NextResponse.json(
           {
             error:

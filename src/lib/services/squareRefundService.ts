@@ -2,6 +2,11 @@ import type { Square } from "square";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { getActiveSquareContext } from "@/lib/square";
 import { deterministicUuid } from "@/lib/security";
+import {
+  computePaymentRefundable,
+  mapSquareRefundStatus,
+  resolveRefundPaymentStatus,
+} from "@/lib/services/paymentUtils";
 
 /**
  * Issues idempotent Square refund(s) across one or more completed payments
@@ -53,14 +58,14 @@ export async function issueSquareRefundsForAmount(params: {
   for (const pay of payments ?? []) {
     if (remainingToRefund <= 0) break;
 
-    const alreadyReserved = Math.max(
-      Number(pay.refunded_cents || 0),
-      reservedByPayment.get(String(pay.id)) ?? 0
-    );
-    const refundableOnPayment = Math.max(
-      0,
-      Number(pay.amount_cents || 0) - alreadyReserved
-    );
+    const {
+      alreadyReservedCents: alreadyReserved,
+      refundableCents: refundableOnPayment,
+    } = computePaymentRefundable({
+      amountCents: Number(pay.amount_cents || 0),
+      refundedCents: Number(pay.refunded_cents || 0),
+      reservedCents: reservedByPayment.get(String(pay.id)) ?? 0,
+    });
     if (refundableOnPayment <= 0 || !pay.square_payment_id) continue;
 
     const chunkCents = Math.min(remainingToRefund, refundableOnPayment);
@@ -108,14 +113,7 @@ export async function issueSquareRefundsForAmount(params: {
       });
 
       const sqRefund = refundRes.refund;
-      const mappedStatus =
-        sqRefund?.status === "COMPLETED"
-          ? "completed"
-          : sqRefund?.status === "FAILED"
-            ? "failed"
-            : sqRefund?.status === "REJECTED"
-              ? "rejected"
-              : "pending";
+      const mappedStatus = mapSquareRefundStatus(sqRefund?.status);
 
       await admin
         .from("booking_refunds")
@@ -132,10 +130,10 @@ export async function issueSquareRefundsForAmount(params: {
           .from("booking_payments")
           .update({
             refunded_cents: newRefundedCents,
-            status:
-              newRefundedCents >= Number(pay.amount_cents || 0)
-                ? "refunded"
-                : "partially_refunded",
+            status: resolveRefundPaymentStatus(
+              newRefundedCents,
+              Number(pay.amount_cents || 0)
+            ),
             updated_at: new Date().toISOString(),
           })
           .eq("id", pay.id);

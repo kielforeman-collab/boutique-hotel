@@ -15,6 +15,7 @@ import { calculateRefundEligibility } from "@/lib/services/pricing";
 import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
 import { sendBookingCancellationEmail } from "@/lib/services/emailService";
 import { issueSquareRefundsForAmount } from "@/lib/services/squareRefundService";
+import { resolveCancelFailureRecovery } from "@/lib/services/paymentUtils";
 
 /**
  * Cancels an existing reservation with ownership verification (session owner, admin,
@@ -218,7 +219,10 @@ export async function cancelBooking(bookingId: string, guestToken?: string) {
     };
   } catch (err) {
     // Roll back lock to confirmed if Square failed before refunding anything
-    if (lockedBookingId && refundedCents === 0) {
+    if (
+      lockedBookingId &&
+      resolveCancelFailureRecovery(refundedCents) === "rollback-to-confirmed"
+    ) {
       const admin = createAdminClient();
       await admin
         .from("bookings")
