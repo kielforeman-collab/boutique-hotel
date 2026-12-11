@@ -48,10 +48,10 @@ export default function WaitlistInlineForm({
         setError(json.error || "Could not join waitlist right now.");
         return;
       }
+      // B8: the API response is deliberately indistinguishable for new vs
+      // duplicate signups, so the confirmation copy is too.
       setJoined(
-        json.alreadySubscribed
-          ? `You're already on the priority waitlist for ${roomName} (${checkIn.slice(0, 10)} → ${checkOut.slice(0, 10)}).`
-          : `You're on the priority waitlist! We'll email ${guestEmail.trim()} the moment ${roomName} opens up for ${checkIn.slice(0, 10)} → ${checkOut.slice(0, 10)}.`
+        `You're on the priority waitlist! We'll email ${guestEmail.trim()} the moment ${roomName} opens up for ${checkIn.slice(0, 10)} → ${checkOut.slice(0, 10)}.`
       );
     } catch {
       setError("Network error joining waitlist. Please try again.");

@@ -588,6 +588,7 @@ export interface WaitlistAvailableEmailContext {
   checkIn: string;
   checkOut: string;
   checkoutUrl: string;
+  unsubscribeUrl?: string;
 }
 
 export function buildWaitlistAvailableEmail(
@@ -613,6 +614,11 @@ export function buildWaitlistAvailableEmail(
     <div style="margin-top:18px;">
       <a href="${escapeEmailHtml(ctx.checkoutUrl)}" style="display:inline-block;background-color:#A43C22;color:#FFFFFF;text-decoration:none;padding:12px 26px;border-radius:9999px;font-size:14px;font-weight:600;">Reserve ${safeSuite} Now</a>
     </div>
+    ${
+      ctx.unsubscribeUrl
+        ? `<p style="margin:24px 0 0 0;font-size:12px;line-height:18px;color:#6B7280;">No longer interested in these dates? <a href="${escapeEmailHtml(ctx.unsubscribeUrl)}" style="color:#6B7280;text-decoration:underline;">Unsubscribe from this waitlist</a> and we will not email you about them again.</p>`
+        : ""
+    }
   `;
 
   const subject = `Your Dates Opened Up: ${ctx.suiteName} (${ctx.checkIn} → ${ctx.checkOut})`;
@@ -632,6 +638,9 @@ export function buildWaitlistAvailableEmail(
     `Good news, ${ctx.guestName || "Guest"}!`,
     `${ctx.suiteName} is now available for ${ctx.checkIn} to ${ctx.checkOut}.`,
     `Reserve now: ${ctx.checkoutUrl}`,
+    ...(ctx.unsubscribeUrl
+      ? [`No longer interested? Unsubscribe: ${ctx.unsubscribeUrl}`]
+      : []),
   ].join("\n");
 
   return { subject, html, text };

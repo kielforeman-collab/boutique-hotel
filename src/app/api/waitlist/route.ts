@@ -68,15 +68,14 @@ export async function POST(request: NextRequest) {
       .eq("status", "active")
       .maybeSingle();
 
+    // B8: new and duplicate signups return an indistinguishable response so
+    // the endpoint cannot be used to probe whether an email is waitlisted
+    // for specific dates. No id, no alreadySubscribed flag.
     if (existing) {
-      return NextResponse.json({
-        success: true,
-        alreadySubscribed: true,
-        id: existing.id,
-      });
+      return NextResponse.json({ success: true });
     }
 
-    const { data: created, error } = await admin
+    const { error } = await admin
       .from("availability_waitlist")
       .insert({
         room_id: roomId,
@@ -87,16 +86,11 @@ export async function POST(request: NextRequest) {
         status: "active",
         notified_at: null,
         created_at: new Date().toISOString(),
-      })
-      .select("id")
-      .single();
+      });
 
     if (error) {
       if (error.code === "23505") {
-        return NextResponse.json({
-          success: true,
-          alreadySubscribed: true,
-        });
+        return NextResponse.json({ success: true });
       }
       logger.error("Waitlist insert error", { error: error.message });
       return NextResponse.json(
@@ -105,11 +99,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({
-      success: true,
-      alreadySubscribed: false,
-      id: created?.id,
-    });
+    return NextResponse.json({ success: true });
   } catch (err) {
     logger.error("Waitlist API route error", { error: err });
     return NextResponse.json(

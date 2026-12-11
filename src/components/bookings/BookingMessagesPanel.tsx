@@ -28,9 +28,10 @@ export default function BookingMessagesPanel({
 
   const fetchThread = useCallback(async (): Promise<BookingMessageRecord[] | null> => {
     const qs = new URLSearchParams({ bookingId });
-    if (guestToken) qs.set("token", guestToken);
     const res = await fetch(`/api/bookings/messages?${qs.toString()}`, {
       cache: "no-store",
+      // F5b: token in a header, not the query string (logs/history).
+      headers: guestToken ? { "x-guest-token": guestToken } : undefined,
     });
     const json = await res.json();
     if (res.ok && json.success) {

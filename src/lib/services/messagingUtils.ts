@@ -265,3 +265,36 @@ export function buildConciergeMessageEmail(params: {
 
   return { subject, html, text };
 }
+
+/**
+ * F5b messaging gate: guests may not post to dead reservations. Cancelled /
+ * failed bookings are closed, and checked-out stays close 30 days after
+ * check-out (enough for post-stay questions, not an indefinite inbox).
+ * Staff posting is not gated by this helper.
+ */
+export function canGuestPostMessage(params: {
+  status: string;
+  checkOut: string | null | undefined;
+  todayStr: string;
+}): { allowed: boolean; reason?: string } {
+  if (params.status === "cancelled" || params.status === "failed") {
+    return {
+      allowed: false,
+      reason: "Messaging is closed for this reservation.",
+    };
+  }
+  if (params.status === "checked_out" && params.checkOut) {
+    const daysSinceCheckOut =
+      (Date.parse(params.todayStr.slice(0, 10)) -
+        Date.parse(params.checkOut.slice(0, 10))) /
+      86_400_000;
+    if (Number.isFinite(daysSinceCheckOut) && daysSinceCheckOut > 30) {
+      return {
+        allowed: false,
+        reason:
+          "Messaging for this stay closed 30 days after check-out. Please contact the hotel directly.",
+      };
+    }
+  }
+  return { allowed: true };
+}

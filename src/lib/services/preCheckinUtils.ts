@@ -96,3 +96,18 @@ export function isBookingEligibleForPreArrivalCron(params: {
   const daysUntil = diffIsoDays(params.todayStr, params.checkIn);
   return daysUntil >= 1 && daysUntil <= 2;
 }
+
+/**
+ * F5b pre-checkin arrival-window guard: only confirmed stays that have not
+ * already ended may submit pre-arrival preferences. Cancelled/failed/past
+ * stays are rejected (status check alone let confirmed-but-past rows in).
+ */
+export function isPreCheckinWindowOpen(params: {
+  status: string;
+  checkOut: string | null | undefined;
+  todayStr: string;
+}): boolean {
+  if (params.status !== "confirmed") return false;
+  if (!params.checkOut) return false;
+  return params.checkOut.slice(0, 10) >= params.todayStr.slice(0, 10);
+}

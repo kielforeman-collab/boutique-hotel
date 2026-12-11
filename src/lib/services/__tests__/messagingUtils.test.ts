@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildBookingThreads,
   buildConciergeMessageEmail,
+  canGuestPostMessage,
   DEFAULT_MESSAGE_TEMPLATES,
   determineScheduledTriggerForBooking,
   renderMessageTemplate,
@@ -136,5 +137,56 @@ describe("messagingUtils", () => {
     });
     assert.ok(!email.html.includes("<script>"));
     assert.ok(email.html.includes("&lt;b&gt;ready&lt;/b&gt;"));
+  });
+});
+
+describe("messagingUtils F5b guest posting gate", () => {
+  it("blocks cancelled and failed reservations", () => {
+    for (const status of ["cancelled", "failed"]) {
+      const gate = canGuestPostMessage({
+        status,
+        checkOut: "2026-12-22",
+        todayStr: "2026-12-11",
+      });
+      assert.equal(gate.allowed, false, status);
+    }
+  });
+
+  it("allows confirmed, checked-in, and recently checked-out stays", () => {
+    assert.equal(
+      canGuestPostMessage({
+        status: "confirmed",
+        checkOut: "2026-12-22",
+        todayStr: "2026-12-11",
+      }).allowed,
+      true
+    );
+    assert.equal(
+      canGuestPostMessage({
+        status: "checked_in",
+        checkOut: "2026-12-12",
+        todayStr: "2026-12-11",
+      }).allowed,
+      true
+    );
+    // Exactly 30 days after check-out is still open.
+    assert.equal(
+      canGuestPostMessage({
+        status: "checked_out",
+        checkOut: "2026-11-11",
+        todayStr: "2026-12-11",
+      }).allowed,
+      true
+    );
+  });
+
+  it("closes checked-out stays more than 30 days after check-out", () => {
+    const gate = canGuestPostMessage({
+      status: "checked_out",
+      checkOut: "2026-11-10",
+      todayStr: "2026-12-11",
+    });
+    assert.equal(gate.allowed, false);
+    assert.match(gate.reason ?? "", /30 days/);
   });
 });
