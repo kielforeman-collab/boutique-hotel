@@ -31,7 +31,15 @@ const RPC_FALLBACKS = new Map([
   ],
   [
     "redeem_gift_voucher",
-    "voucherService skips the RPC entirely in Local Dev Mode",
+    "voucherService skips the RPC entirely in Local Dev Mode; production fails closed (audit #2 B5)",
+  ],
+  [
+    "restore_gift_voucher_for_booking",
+    "voucherService local-dev fallback mirrors RPC void-skip; production fails closed (audit #2 B5/B7)",
+  ],
+  [
+    "create_group_booking_holds",
+    "group charge route skips the RPC in Local Dev Mode and writes holds via the adapter",
   ],
 ]);
 
@@ -114,7 +122,7 @@ const emulatedRpcs = new Set(
 const calledRpcs = new Set();
 for (const file of walk(srcDir, [".ts", ".tsx"])) {
   if (file === adapterPath) continue;
-  for (const m of readFile(file).matchAll(/\.rpc\("([a-z_][a-z0-9_]*)"/g)) {
+  for (const m of readFile(file).matchAll(/\.rpc\(\s*"([a-z_][a-z0-9_]*)"/g)) {
     calledRpcs.add(m[1]);
   }
 }

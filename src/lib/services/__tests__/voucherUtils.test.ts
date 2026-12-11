@@ -1,19 +1,140 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  GENERIC_VOUCHER_VALIDATION_ERROR,
   evaluateGiftVoucherApplication,
   generateGiftVoucherCode,
   normalizeGiftVoucherCode,
+  publicVoucherValidationError,
+  resolveVoucherRestoreChunk,
+  resolveVoucherRpcFailure,
 } from "../voucherUtils.ts";
 import { buildGiftVoucherEmail } from "../emailUtils.ts";
 
 describe("voucherUtils", () => {
-  it("generates and normalizes unambiguous GIFT-PS-XXXXXX codes", () => {
+  it("generates 10-char codes and normalizes legacy 6-char codes (audit #2 B4)", () => {
     const code = generateGiftVoucherCode();
-    assert.match(code, /^GIFT-PS-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{6}$/);
+    assert.match(code, /^GIFT-PS-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{10}$/);
+    // Legacy 6-char formats keep validating
     assert.equal(normalizeGiftVoucherCode(" gift-ps-7k4m92 "), "GIFT-PS-7K4M92");
     assert.equal(normalizeGiftVoucherCode("7k4m92"), "GIFT-PS-7K4M92");
     assert.equal(normalizeGiftVoucherCode("ps-7k4m92"), "GIFT-PS-7K4M92");
+    // New 10-char formats in every shorthand
+    assert.equal(
+      normalizeGiftVoucherCode(" gift-ps-7k4m92xq8d "),
+      "GIFT-PS-7K4M92XQ8D"
+    );
+    assert.equal(normalizeGiftVoucherCode("7k4m92xq8d"), "GIFT-PS-7K4M92XQ8D");
+    assert.equal(
+      normalizeGiftVoucherCode("ps-7k4m92xq8d"),
+      "GIFT-PS-7K4M92XQ8D"
+    );
+  });
+
+  it("collapses every invalid state into one public error (audit #2 B4)", () => {
+    const base = { chargeNowCents: 10000, currency: "CAD" };
+    const invalidEvaluations = [
+      evaluateGiftVoucherApplication({ ...base, voucher: null }),
+      evaluateGiftVoucherApplication({
+        ...base,
+        voucher: {
+          code: "GIFT-PS-VOID99",
+          status: "void",
+          remaining_amount_cents: 25000,
+          currency: "CAD",
+        },
+      }),
+      evaluateGiftVoucherApplication({
+        ...base,
+        voucher: {
+          code: "GIFT-PS-PEND99",
+          status: "pending",
+          remaining_amount_cents: 25000,
+          currency: "CAD",
+        },
+      }),
+      evaluateGiftVoucherApplication({
+        ...base,
+        voucher: {
+          code: "GIFT-PS-ZERO99",
+          status: "active",
+          remaining_amount_cents: 0,
+          currency: "CAD",
+        },
+      }),
+      evaluateGiftVoucherApplication({
+        ...base,
+        voucher: {
+          code: "GIFT-PS-USD999",
+          status: "active",
+          remaining_amount_cents: 25000,
+          currency: "USD",
+        },
+      }),
+    ];
+    for (const evaluation of invalidEvaluations) {
+      assert.equal(evaluation.valid, false);
+      assert.equal(
+        publicVoucherValidationError(evaluation),
+        GENERIC_VOUCHER_VALIDATION_ERROR
+      );
+    }
+    const valid = evaluateGiftVoucherApplication({
+      ...base,
+      voucher: {
+        code: "GIFT-PS-ABC234",
+        status: "active",
+        remaining_amount_cents: 25000,
+        currency: "CAD",
+      },
+    });
+    assert.equal(publicVoucherValidationError(valid), null);
+  });
+
+  it("fails closed in production, falls back only in local dev (audit #2 B5)", () => {
+    assert.equal(
+      resolveVoucherRpcFailure({ isLocalDevMode: true }),
+      "local-fallback"
+    );
+    assert.equal(
+      resolveVoucherRpcFailure({ isLocalDevMode: false }),
+      "fail-closed"
+    );
+  });
+
+  it("skips void vouchers in restore accounting (audit #2 B7)", () => {
+    assert.equal(
+      resolveVoucherRestoreChunk({
+        voucherStatus: "void",
+        restorableCents: 15000,
+        remainingToRestoreCents: 15000,
+      }),
+      0
+    );
+    assert.equal(
+      resolveVoucherRestoreChunk({
+        voucherStatus: null,
+        restorableCents: 15000,
+        remainingToRestoreCents: 15000,
+      }),
+      0
+    );
+    assert.equal(
+      resolveVoucherRestoreChunk({
+        voucherStatus: "redeemed",
+        restorableCents: 15000,
+        remainingToRestoreCents: 10000,
+      }),
+      10000
+    );
+    assert.equal(
+      resolveVoucherRestoreChunk({
+        voucherStatus: "active",
+        restorableCents: 8000,
+        remainingToRestoreCents: 10000,
+      }),
+      8000
+    );
   });
 
   it("computes partial and full ($0 Square bypass) voucher redemptions accurately", () => {

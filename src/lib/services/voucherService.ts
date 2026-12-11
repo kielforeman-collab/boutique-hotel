@@ -8,6 +8,8 @@ import { buildGiftVoucherEmail } from "@/lib/services/emailUtils";
 import {
   generateGiftVoucherCode,
   normalizeGiftVoucherCode,
+  resolveVoucherRestoreChunk,
+  resolveVoucherRpcFailure,
 } from "@/lib/services/voucherUtils";
 import type {
   GiftVoucherRecord,
@@ -90,8 +92,11 @@ export async function redeemGiftVoucherAtomically(params: {
   note?: string;
 }): Promise<{ ok: boolean; remainingAfterCents: number }> {
   const admin = createAdminClient();
+  const rpcFailureMode = resolveVoucherRpcFailure({
+    isLocalDevMode: isLocalDevMode(),
+  });
 
-  if (!isLocalDevMode()) {
+  if (rpcFailureMode === "fail-closed") {
     const { data, error } = await admin.rpc("redeem_gift_voucher", {
       p_voucher_id: params.voucherId,
       p_booking_id: params.bookingId,
@@ -101,13 +106,15 @@ export async function redeemGiftVoucherAtomically(params: {
     if (!error && typeof data === "number") {
       return { ok: data >= 0, remainingAfterCents: Math.max(0, data) };
     }
-    if (error && !/function .* does not exist/i.test(error.message)) {
-      logger.error("redeem_gift_voucher RPC error", { error: error.message });
-      return { ok: false, remainingAfterCents: 0 };
-    }
+    // Audit #2 B5: production fails closed on any RPC failure (including a
+    // missing function) — never downgrade to the non-atomic fallback below.
+    logger.error("redeem_gift_voucher RPC failed; failing closed", {
+      error: error?.message ?? "unexpected RPC result",
+    });
+    return { ok: false, remainingAfterCents: 0 };
   }
 
-  // Local Dev Mode / pre-RPC fallback
+  // Local Dev Mode fallback (strictly gated above)
   const { data: row } = await admin
     .from("gift_vouchers")
     .select("*")
@@ -156,8 +163,11 @@ export async function restoreGiftVouchersForBooking(params: {
 }): Promise<number> {
   if (params.targetRestoreCents <= 0) return 0;
   const admin = createAdminClient();
+  const rpcFailureMode = resolveVoucherRpcFailure({
+    isLocalDevMode: isLocalDevMode(),
+  });
 
-  if (!isLocalDevMode()) {
+  if (rpcFailureMode === "fail-closed") {
     const { data, error } = await admin.rpc(
       "restore_gift_voucher_for_booking",
       {
@@ -169,9 +179,17 @@ export async function restoreGiftVouchersForBooking(params: {
     if (!error && typeof data === "number") {
       return Math.max(0, data);
     }
+    // Audit #2 B5: production fails closed on any RPC failure — returning 0
+    // restored lets callers handle the remaining credit instead of silently
+    // running the non-atomic fallback below.
+    logger.error(
+      "restore_gift_voucher_for_booking RPC failed; failing closed",
+      { error: error?.message ?? "unexpected RPC result" }
+    );
+    return 0;
   }
 
-  // Local Dev Mode fallback
+  // Local Dev Mode fallback (strictly gated above)
   const { data: redemptions } = await admin
     .from("gift_voucher_redemptions")
     .select("*")
@@ -203,10 +221,18 @@ export async function restoreGiftVouchersForBooking(params: {
       .eq("id", String(pos.voucher_id))
       .maybeSingle();
 
-    if (voucher) {
+    // Audit #2 B7: skip void vouchers entirely (mirrors the RPC) — do not
+    // restore balance, write a reversal row, or count it as restored.
+    const effectiveChunk = resolveVoucherRestoreChunk({
+      voucherStatus: voucher ? String(voucher.status ?? "") : null,
+      restorableCents: chunk,
+      remainingToRestoreCents: remainingToRestore,
+    });
+
+    if (voucher && effectiveChunk > 0) {
       const nextBal = Math.min(
         Number(voucher.initial_amount_cents || 0),
-        Number(voucher.remaining_amount_cents || 0) + chunk
+        Number(voucher.remaining_amount_cents || 0) + effectiveChunk
       );
       const now = new Date().toISOString();
       await admin
@@ -221,14 +247,14 @@ export async function restoreGiftVouchersForBooking(params: {
       await admin.from("gift_voucher_redemptions").insert({
         voucher_id: String(pos.voucher_id),
         booking_id: params.bookingId,
-        amount_cents: -chunk,
+        amount_cents: -effectiveChunk,
         reversal_of_id: String(pos.id),
         note: params.note ?? "",
         created_at: now,
       });
 
-      totalRestored += chunk;
-      remainingToRestore -= chunk;
+      totalRestored += effectiveChunk;
+      remainingToRestore -= effectiveChunk;
     }
   }
 
@@ -315,7 +341,7 @@ interface GiftVoucherInsertParams {
 }
 
 /**
- * Inserts a gift voucher row with a collision-free GIFT-PS-XXXXXX code.
+ * Inserts a gift voucher row with a collision-free GIFT-PS-XXXXXXXXXX code.
  * On a unique violation, returns the pre-existing row when it matches the
  * idempotency key or Square payment id (concurrent duplicate purchase),
  * otherwise retries with a fresh code.
@@ -524,7 +550,7 @@ async function lookupGiftVoucherById(
 }
 
 /**
- * Creates a new active gift voucher with a collision-free GIFT-PS-XXXXXX code
+ * Creates a new active gift voucher with a collision-free GIFT-PS-XXXXXXXXXX code
  * and dispatches the branded gift certificate email to the recipient.
  * Idempotent on squarePaymentId so payment retries never mint duplicate vouchers.
  * (Admin-issued vouchers; online purchase uses pending -> activate above.)

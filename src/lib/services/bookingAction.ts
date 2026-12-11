@@ -312,14 +312,34 @@ export async function adminRefundBooking(params: {
       };
     }
 
-    const { totalRefundedThisCall } = await issueSquareRefundsForAmount({
+    // Audit #2 F3 low: restore voucher-paid portions back to gift_vouchers
+    // first (never cash), mirroring guest cancellation, so an admin override
+    // refund does not destroy the guest's voucher value.
+    const { restoreVoucherPaymentsForBooking } = await import(
+      "@/lib/services/voucherService"
+    );
+    const restoredVoucherCents = await restoreVoucherPaymentsForBooking({
       bookingId: booking.id,
-      targetRefundCents: safeAmountCents,
-      reason: params.reason.trim() || "Admin override refund",
-      initiatedBy: user.id,
-      isAdminOverride: true,
-      idempotencyScope: `admin-${Date.now()}`,
+      targetCents: safeAmountCents,
+      note: "Restored on admin override refund",
     });
+
+    const remainingCardRefundCents = Math.max(
+      0,
+      safeAmountCents - restoredVoucherCents
+    );
+    const { totalRefundedThisCall: cardRefundedCents } =
+      remainingCardRefundCents > 0
+        ? await issueSquareRefundsForAmount({
+            bookingId: booking.id,
+            targetRefundCents: remainingCardRefundCents,
+            reason: params.reason.trim() || "Admin override refund",
+            initiatedBy: user.id,
+            isAdminOverride: true,
+            idempotencyScope: `admin-${Date.now()}`,
+          })
+        : { totalRefundedThisCall: 0 };
+    const totalRefundedThisCall = restoredVoucherCents + cardRefundedCents;
 
     await recomputeBookingRollup(booking.id);
 

@@ -695,15 +695,27 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     // Release the room hold and restore any redeemed gift voucher immediately on payment decline/failure
+    let voucherRestoreFailed = false;
     if (createdPaymentRowId || createdBookingId) {
       const admin = createAdminClient();
       if (createdBookingId && redeemedVoucherCents > 0) {
         try {
-          await restoreGiftVouchersForBooking({
+          const restoredCents = await restoreGiftVouchersForBooking({
             bookingId: createdBookingId,
             targetRestoreCents: redeemedVoucherCents,
             note: "Automatic rollback after card payment decline",
           });
+          if (restoredCents < redeemedVoucherCents) {
+            voucherRestoreFailed = true;
+            logger.error(
+              "Gift voucher restore incomplete on payment decline",
+              {
+                bookingId: createdBookingId,
+                redeemedVoucherCents,
+                restoredCents,
+              }
+            );
+          }
           await admin
             .from("booking_payments")
             .update({
@@ -713,7 +725,14 @@ export async function POST(request: NextRequest) {
             .eq("booking_id", createdBookingId)
             .eq("method", "gift_voucher");
         } catch (restoreErr) {
-          logger.error("Failed to restore gift voucher on payment decline", { error: restoreErr });
+          // Audit #2 F3 low: surface restore failure to the guest instead of
+          // silently swallowing the redeemed balance.
+          voucherRestoreFailed = true;
+          logger.error("Failed to restore gift voucher on payment decline", {
+            error: restoreErr,
+            bookingId: createdBookingId,
+            redeemedVoucherCents,
+          });
         }
       }
       if (createdPaymentRowId) {
@@ -741,7 +760,13 @@ export async function POST(request: NextRequest) {
     const formatted = formatSquareError(err);
     logger.error("Square charge error", { detail: formatted, error: err });
     return NextResponse.json(
-      { error: formatted.message, code: formatted.code },
+      {
+        error: voucherRestoreFailed
+          ? `${formatted.message} Your gift voucher balance could not be restored automatically — please contact the concierge with booking reference ${createdBookingId ?? "unknown"} so we can restore it manually.`
+          : formatted.message,
+        code: formatted.code,
+        ...(voucherRestoreFailed ? { voucherRestoreFailed: true } : {}),
+      },
       { status: formatted.statusCode }
     );
   }
