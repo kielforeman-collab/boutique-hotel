@@ -7,9 +7,12 @@ import { getServerSquareRuntimeConfig } from "@/lib/services/settingsService";
 import { recomputeBookingRollup } from "@/lib/services/bookingLedger";
 import {
   mapSquareRefundStatus,
+  planGroupDashboardRefund,
   resolveLedgerPaymentStatus,
   resolveRefundPaymentStatus,
+  resolveVoucherDisputeAction,
 } from "@/lib/services/paymentUtils";
+import { deterministicUuid } from "@/lib/security";
 import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
@@ -80,6 +83,55 @@ async function verifyAgainstConfiguredSecrets(
   }
 
   return false;
+}
+
+type AdminClient = ReturnType<typeof createAdminClient>;
+
+/**
+ * Audit #2 A3: a refunded/disputed gift-voucher purchase must not leave a
+ * live voucher behind. Voids the voucher; if it was already (partially)
+ * redeemed, flags it for admin follow-up instead of editing ledgers.
+ */
+async function voidVoucherForSquarePayment(
+  admin: AdminClient,
+  squarePaymentId: string,
+  source: string,
+  externalId: string
+): Promise<void> {
+  const { data: vouchers } = await admin
+    .from("gift_vouchers")
+    .select("id, status, initial_amount_cents, remaining_amount_cents")
+    .eq("square_payment_id", squarePaymentId);
+
+  for (const voucher of vouchers ?? []) {
+    const action = resolveVoucherDisputeAction({
+      status: String(voucher.status),
+      initialAmountCents: Number(voucher.initial_amount_cents || 0),
+      remainingAmountCents: Number(voucher.remaining_amount_cents || 0),
+    });
+    if (action.kind === "already-void") continue;
+
+    const now = new Date().toISOString();
+    const update: Record<string, unknown> = {
+      status: "void",
+      remaining_amount_cents: 0,
+      updated_at: now,
+    };
+    if (action.kind === "void-and-flag") {
+      update.dispute_flagged_at = now;
+      update.dispute_note =
+        `${source} ${externalId}: voucher voided after ` +
+        `${action.redeemedCents} cents had already been redeemed.`;
+      logger.warn("Gift voucher voided after partial redemption", {
+        voucherId: voucher.id,
+        squarePaymentId,
+        source,
+        externalId,
+        redeemedCents: action.redeemedCents,
+      });
+    }
+    await admin.from("gift_vouchers").update(update).eq("id", voucher.id);
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -281,84 +333,163 @@ export async function POST(request: NextRequest) {
 
         const mappedStatus = mapSquareRefundStatus(sqStatus);
 
-        // Update existing booking_refunds row if present
-        const { data: existingRefund } = await admin
-          .from("booking_refunds")
-          .select("id, booking_id, booking_payment_id")
-          .eq("square_refund_id", sqRefundId)
-          .maybeSingle();
+        // Ledger rows sharing this Square payment: 1 for a single booking,
+        // 2-4 for a group booking. Multi-row select — .maybeSingle() here
+        // silently dropped dashboard refunds on group stays (audit #2 F1).
+        const { data: ledgerData } = sqPaymentId
+          ? await admin
+              .from("booking_payments")
+              .select("id, booking_id, amount_cents, refunded_cents, currency")
+              .eq("square_payment_id", sqPaymentId)
+          : { data: [] };
+        const ledgerRows = (ledgerData ?? []) as Array<{
+          id: string;
+          booking_id: string;
+          amount_cents: number;
+          refunded_cents: number | null;
+          currency: string | null;
+        }>;
 
-        if (existingRefund) {
-          affectedBookingId = existingRefund.booking_id;
+        // Existing refund rows: by Square refund id (service-created or
+        // first dashboard leg) plus deterministic per-leg keys (remaining
+        // dashboard legs). Merge deduped by row id.
+        const legKeys = ledgerRows.map((row) =>
+          deterministicUuid(`dashboard-refund:${sqRefundId}:${row.id}`)
+        );
+        const [{ data: bySquareId }, { data: byLegKey }] = await Promise.all([
+          admin
+            .from("booking_refunds")
+            .select("id, booking_id, booking_payment_id")
+            .eq("square_refund_id", sqRefundId),
+          legKeys.length > 0
+            ? admin
+                .from("booking_refunds")
+                .select("id, booking_id, booking_payment_id")
+                .in("idempotency_key", legKeys)
+            : Promise.resolve({ data: [] }),
+        ]);
+        const existingRefunds = [
+          ...new Map(
+            [...(bySquareId ?? []), ...(byLegKey ?? [])].map((r) => [r.id, r])
+          ).values(),
+        ];
+
+        if (existingRefunds.length > 0) {
+          affectedBookingId = existingRefunds[0].booking_id;
           await admin
             .from("booking_refunds")
             .update({
               status: mappedStatus,
               updated_at: new Date().toISOString(),
             })
-            .eq("id", existingRefund.id);
+            .in(
+              "id",
+              existingRefunds.map((r) => r.id)
+            );
 
           if (mappedStatus === "completed") {
-            // Recompute refunded_cents for this payment row
-            const { data: allPaymentRefunds } = await admin
-              .from("booking_refunds")
-              .select("amount_cents")
-              .eq("booking_payment_id", existingRefund.booking_payment_id)
-              .eq("status", "completed");
+            const paymentIds = [
+              ...new Set(existingRefunds.map((r) => r.booking_payment_id)),
+            ];
+            for (const bookingPaymentId of paymentIds) {
+              const { data: allPaymentRefunds } = await admin
+                .from("booking_refunds")
+                .select("amount_cents")
+                .eq("booking_payment_id", bookingPaymentId)
+                .eq("status", "completed");
 
-            const sumRefunded = (allPaymentRefunds ?? []).reduce(
-              (s, r) => s + Number(r.amount_cents || 0),
-              0
-            );
+              const sumRefunded = (allPaymentRefunds ?? []).reduce(
+                (sum, r) => sum + Number(r.amount_cents || 0),
+                0
+              );
 
-            const { data: parentPay } = await admin
-              .from("booking_payments")
-              .select("amount_cents")
-              .eq("id", existingRefund.booking_payment_id)
-              .single();
+              const { data: parentPay } = await admin
+                .from("booking_payments")
+                .select("amount_cents")
+                .eq("id", bookingPaymentId)
+                .single();
 
-            const payStatus = resolveRefundPaymentStatus(
-              sumRefunded,
-              parentPay ? Number(parentPay.amount_cents) : null
-            );
+              const payStatus = resolveRefundPaymentStatus(
+                sumRefunded,
+                parentPay ? Number(parentPay.amount_cents) : null
+              );
 
-            await admin
-              .from("booking_payments")
-              .update({
-                refunded_cents: sumRefunded,
-                status: payStatus,
-                updated_at: new Date().toISOString(),
-              })
-              .eq("id", existingRefund.booking_payment_id);
+              await admin
+                .from("booking_payments")
+                .update({
+                  refunded_cents: sumRefunded,
+                  status: payStatus,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", bookingPaymentId);
+            }
           }
 
-          await recomputeBookingRollup(existingRefund.booking_id);
-        } else if (sqPaymentId && mappedStatus === "completed") {
-          // Refund initiated directly in Square Dashboard
-          const { data: ledgerRow } = await admin
-            .from("booking_payments")
-            .select("id, booking_id, amount_cents, currency")
-            .eq("square_payment_id", sqPaymentId)
-            .maybeSingle();
+          for (const bookingId of [
+            ...new Set(existingRefunds.map((r) => r.booking_id)),
+          ]) {
+            await recomputeBookingRollup(bookingId);
+          }
+        } else if (sqPaymentId && mappedStatus === "completed" && amountMoney?.amount) {
+          // Refund initiated directly in Square Dashboard. Allocate across
+          // every ledger row sharing the payment (group-safe, penny-exact).
+          const legs = planGroupDashboardRefund({
+            ledgerRows,
+            refundCents: Number(amountMoney.amount),
+          });
 
-          if (ledgerRow && amountMoney?.amount) {
-            affectedBookingId = ledgerRow.booking_id;
+          for (const [index, leg] of legs.entries()) {
+            affectedBookingId = leg.bookingId;
+            const ledgerRow = ledgerRows.find(
+              (r) => r.id === leg.bookingPaymentId
+            );
             await admin.from("booking_refunds").upsert(
               {
-                booking_id: ledgerRow.booking_id,
-                booking_payment_id: ledgerRow.id,
-                square_refund_id: sqRefundId,
-                idempotency_key: crypto.randomUUID(),
-                currency: amountMoney.currency || ledgerRow.currency || "CAD",
-                amount_cents: Number(amountMoney.amount),
+                booking_id: leg.bookingId,
+                booking_payment_id: leg.bookingPaymentId,
+                // square_refund_id is UNIQUE: only the first leg carries
+                // it; every leg is keyed deterministically for retries.
+                square_refund_id: index === 0 ? sqRefundId : null,
+                idempotency_key: deterministicUuid(
+                  `dashboard-refund:${sqRefundId}:${leg.bookingPaymentId}`
+                ),
+                currency: amountMoney.currency || ledgerRow?.currency || "CAD",
+                amount_cents: leg.amountCents,
                 status: "completed",
                 reason: refund.reason ? String(refund.reason) : "Square Dashboard refund",
                 is_admin_override: true,
               },
-              { onConflict: "square_refund_id" }
+              { onConflict: "idempotency_key" }
             );
-            await recomputeBookingRollup(ledgerRow.booking_id);
+
+            const nextRefunded =
+              Number(ledgerRow?.refunded_cents || 0) + leg.amountCents;
+            await admin
+              .from("booking_payments")
+              .update({
+                refunded_cents: nextRefunded,
+                status: resolveRefundPaymentStatus(
+                  nextRefunded,
+                  ledgerRow ? Number(ledgerRow.amount_cents) : null
+                ),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", leg.bookingPaymentId);
           }
+
+          for (const bookingId of [...new Set(legs.map((l) => l.bookingId))]) {
+            await recomputeBookingRollup(bookingId);
+          }
+        }
+
+        // Audit #2 A3: completed refund of a voucher purchase voids it.
+        if (sqPaymentId && mappedStatus === "completed") {
+          await voidVoucherForSquarePayment(
+            admin,
+            sqPaymentId,
+            "Square refund",
+            sqRefundId
+          );
         }
       }
     } else if (eventType === "dispute.state.updated") {
@@ -367,22 +498,33 @@ export async function POST(request: NextRequest) {
         | { payment_id?: string }
         | undefined;
       if (disputedPayment?.payment_id) {
-        const { data: ledgerRow } = await admin
+        // Multi-row: a group payment dispute marks every suite disputed.
+        const { data: ledgerRows } = await admin
           .from("booking_payments")
           .select("booking_id")
-          .eq("square_payment_id", disputedPayment.payment_id)
-          .maybeSingle();
+          .eq("square_payment_id", disputedPayment.payment_id);
 
-        if (ledgerRow) {
-          affectedBookingId = ledgerRow.booking_id;
+        const bookingIds = [
+          ...new Set((ledgerRows ?? []).map((r) => r.booking_id)),
+        ];
+        if (bookingIds.length > 0) {
+          affectedBookingId = bookingIds[0];
           await admin
             .from("bookings")
             .update({
               payment_status: "disputed",
               updated_at: new Date().toISOString(),
             })
-            .eq("id", ledgerRow.booking_id);
+            .in("id", bookingIds);
         }
+
+        // Audit #2 A3: disputed voucher purchase voids the voucher.
+        await voidVoucherForSquarePayment(
+          admin,
+          disputedPayment.payment_id,
+          "Square dispute",
+          String(dispute?.id ?? "")
+        );
       }
     }
 

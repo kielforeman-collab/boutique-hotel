@@ -21,6 +21,9 @@ export interface GiftVoucherRecord {
   recipient_email: string;
   personal_message: string;
   square_payment_id: string | null;
+  idempotency_key?: string | null;
+  dispute_flagged_at?: string | null;
+  dispute_note?: string;
   status: GiftVoucherStatus;
   created_at: string;
   updated_at?: string;
@@ -51,7 +54,9 @@ export const PurchaseGiftVoucherSchema = z.object({
   personalMessage: z.string().trim().max(500).optional().default(""),
   sourceId: z.string().min(1, "Payment card token is required."),
   verificationToken: z.string().optional(),
-  idempotencyKey: z.string().min(8).max(64),
+  // Strict UUID (audit #2 A2): client generates via crypto.randomUUID();
+  // a guessable key would let replays probe other purchasers' vouchers.
+  idempotencyKey: z.string().uuid("Invalid idempotency key."),
 });
 
 export const AdminIssueVoucherSchema = z.object({
