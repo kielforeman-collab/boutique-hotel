@@ -24,10 +24,12 @@ import {
   normalizeGuestEmail,
 } from "@/lib/services/guestBookingUtils";
 import {
+  claimPromoCodeUsage,
   loadActiveRevenueConfig,
   lookupPromoCode,
+  releasePromoCodeUsage,
 } from "@/lib/services/revenueService";
-import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
+import { calculateGroupStayPricing } from "@/lib/services/revenueUtils";
 import {
   allocateGroupPaymentCents,
   generateGroupCode,
@@ -38,6 +40,7 @@ import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
 import {
   planGroupChargeCompensation,
   resolveGroupChargeIdempotency,
+  resolvePromoClaimRelease,
   verifySquarePaymentAmount,
 } from "@/lib/services/paymentUtils";
 import { logger } from "@/lib/logger";
@@ -78,6 +81,9 @@ export async function POST(request: NextRequest) {
     ReturnType<typeof getActiveSquareContext>
   >["client"] | null = null;
   let idempotencyKeyForRollback = "";
+  // Audit #2 B3: promo slot claimed before capture; released on failure
+  // (not on needs_recovery — the discounted stay may still be recovered).
+  let claimedPromoId: string | null = null;
 
   try {
     const body = await request.json();
@@ -324,13 +330,10 @@ export async function POST(request: NextRequest) {
       Date.now() + config.settings.hold_ttl_minutes * 60 * 1000
     ).toISOString();
 
-    // Validate eligibility, live availability, and pricing for every suite
-    const preparedSuites: Array<{
-      room: Record<string, unknown>;
-      confirmationCode: string;
-      pricing: ReturnType<typeof calculateDynamicStayPricing>["pricing"];
-      dynamic: ReturnType<typeof calculateDynamicStayPricing>["dynamic"];
-    }> = [];
+    // Validate eligibility and live availability for every suite, then
+    // price the group in one pass so a fixed-amount promo applies once
+    // per group order (audit #2 B3), identical to group quote.
+    const preparedRooms: Array<Record<string, unknown>> = [];
 
     for (const roomId of validatedIds.roomIds) {
       const room = roomMap.get(roomId);
@@ -369,9 +372,13 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const { pricing, dynamic } = calculateDynamicStayPricing({
+      preparedRooms.push(room);
+    }
+
+    const groupPricing = calculateGroupStayPricing(
+      preparedRooms.map((room) => ({
         baseNightlyDollars: Number(room.price_per_night),
-        roomId,
+        roomId: String(room.id),
         checkIn,
         nights: dateCheck.nights,
         paymentPlan,
@@ -380,19 +387,37 @@ export async function POST(request: NextRequest) {
         rateRules: revenueConfig.rateRules,
         inputPromoCode: promoCode,
         promoRecord,
-      });
+      }))
+    );
 
-      if (promoCode && dynamic.promoError) {
-        return NextResponse.json({ error: dynamic.promoError }, { status: 400 });
-      }
+    const preparedSuites = preparedRooms.map((room, index) => ({
+      room,
+      confirmationCode: generateConfirmationCode(),
+      pricing: groupPricing[index].pricing,
+      dynamic: groupPricing[index].dynamic,
+    }));
 
-      preparedSuites.push({
-        room,
-        confirmationCode: generateConfirmationCode(),
-        pricing,
-        dynamic,
-      });
+    const promoError = preparedSuites.find((s) => s.dynamic.promoError)
+      ?.dynamic.promoError;
+    if (promoCode && promoError) {
+      return NextResponse.json({ error: promoError }, { status: 400 });
     }
+
+    // Audit #2 B3: claim the promo slot atomically BEFORE holds/capture
+    // (one slot per group checkout, D2). Cap exhaustion is a 409, not a
+    // silently undiscounted charge.
+    const appliedPromoCode = preparedSuites[0]?.dynamic.promoCode ?? null;
+    if (appliedPromoCode) {
+      const claim = await claimPromoCodeUsage(appliedPromoCode);
+      if (!claim.claimed) {
+        return NextResponse.json(
+          { error: "This promo code has reached its usage limit." },
+          { status: 409 }
+        );
+      }
+      claimedPromoId = claim.promoId;
+    }
+    const promoClaimedAt = claimedPromoId ? new Date().toISOString() : null;
 
     const currency = (config.settings.currency || "CAD").toUpperCase();
     const groupTotalCents = preparedSuites.reduce(
@@ -443,6 +468,7 @@ export async function POST(request: NextRequest) {
       rate_plan: item.dynamic.ratePlan ?? "flexible",
       rate_plan_label: item.dynamic.ratePlanLabel ?? "Best Flexible Rate",
       promo_code: item.dynamic.promoCode,
+      promo_claimed_at: promoClaimedAt,
       discount_cents: item.dynamic.discountCents,
       addons_cents: item.dynamic.addonsCents,
       selected_addons: item.dynamic.selectedAddons,
@@ -462,6 +488,11 @@ export async function POST(request: NextRequest) {
       );
 
       if (rpcErr) {
+        // Holds never landed and no money moved — release the promo slot.
+        if (claimedPromoId) {
+          await releasePromoCodeUsage(claimedPromoId);
+          claimedPromoId = null;
+        }
         if (rpcErr.code === "23P01") {
           return NextResponse.json(
             {
@@ -716,6 +747,7 @@ export async function POST(request: NextRequest) {
     // enough; after capture, refund first and only mark failed once the
     // refund lands — if the refund fails, park in needs_recovery so the
     // guest's payment is never silently abandoned.
+    let compensationOutcome: "failed" | "needs-recovery" = "failed";
     if (createdGroupId || createdBookingIds.length > 0) {
       const admin = createAdminClient();
       const nowIso = new Date().toISOString();
@@ -756,6 +788,7 @@ export async function POST(request: NextRequest) {
       }
 
       if (compensation === "needs-recovery") {
+        compensationOutcome = "needs-recovery";
         logger.error(
           "Group charge captured but compensation failed — needs recovery",
           {
@@ -809,6 +842,18 @@ export async function POST(request: NextRequest) {
             .eq("id", createdGroupId);
         }
       }
+    }
+
+    // Audit #2 B3: release the promo slot on failure (incl. compensating
+    // refund); keep it when parked in needs_recovery.
+    if (
+      resolvePromoClaimRelease({
+        claimed: Boolean(claimedPromoId),
+        outcome: compensationOutcome,
+      }) === "release"
+    ) {
+      await releasePromoCodeUsage(claimedPromoId);
+      claimedPromoId = null;
     }
 
     const formatted = formatSquareError(err);

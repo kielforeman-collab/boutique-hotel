@@ -1,4 +1,5 @@
 import { addIsoDays } from "./calendarUtils.ts";
+import { allocateGroupPaymentCents } from "./paymentUtils.ts";
 import { splitInclusiveTotalCents } from "./pricing.ts";
 import {
   applyRatePlanAdjustment,
@@ -308,6 +309,13 @@ export function calculateDynamicStayPricing(params: {
   rateRules: RateRuleRecord[];
   inputPromoCode?: string | null;
   promoRecord?: PromoCodeRecord | null;
+  /**
+   * Audit #2 B3: pre-allocated share of a group fixed-amount promo.
+   * When set, replaces the per-suite fixed discount from evaluatePromoCode
+   * (validation, applied code, and label still come from evaluatePromoCode).
+   * Caller must cap it at adjustedGrossCents - MIN_NIGHTLY_CENTS.
+   */
+  promoDiscountOverrideCents?: number | null;
   selectedAddonIds?: string[];
   addonCatalog?: StayAddonRecord[];
 }): {
@@ -342,6 +350,18 @@ export function calculateDynamicStayPricing(params: {
     accommodationGrossCents: ratePlanEval.adjustedGrossCents,
   });
 
+  // Audit #2 B3: group fixed-amount promos allocate one discount across
+  // suites; the override is that suite's penny-exact share.
+  const promoDiscountCents =
+    params.promoDiscountOverrideCents !== null &&
+    params.promoDiscountOverrideCents !== undefined &&
+    promoResult.appliedCode
+      ? Math.min(
+          Math.max(0, Math.round(params.promoDiscountOverrideCents)),
+          Math.max(0, ratePlanEval.adjustedGrossCents - MIN_NIGHTLY_CENTS)
+        )
+      : promoResult.discountCents;
+
   const addonsResult = computeAddonsTotal({
     selectedAddonIds: params.selectedAddonIds ?? [],
     catalog: params.addonCatalog ?? [],
@@ -350,7 +370,7 @@ export function calculateDynamicStayPricing(params: {
 
   const accommodationNetCents = Math.max(
     MIN_NIGHTLY_CENTS,
-    ratePlanEval.adjustedGrossCents - promoResult.discountCents
+    ratePlanEval.adjustedGrossCents - promoDiscountCents
   );
   const totalCents = accommodationNetCents + addonsResult.addonsCents;
 
@@ -445,15 +465,116 @@ export function calculateDynamicStayPricing(params: {
       nightlyRates: dynamicRates.nightlyRates,
       appliedRateRules: dynamicRates.appliedRuleNames,
       accommodationGrossCents: dynamicRates.accommodationGrossCents,
+      adjustedGrossCents: ratePlanEval.adjustedGrossCents,
       ratePlan: ratePlanEval.plan.key,
       ratePlanLabel: ratePlanEval.plan.label,
       ratePlanAdjustmentCents: ratePlanEval.adjustmentCents,
       promoCode: promoResult.appliedCode,
       promoLabel: promoResult.label,
       promoError: promoResult.error,
-      discountCents: promoResult.discountCents,
+      discountCents: promoDiscountCents,
       addonsCents: addonsResult.addonsCents,
       selectedAddons: addonsResult.selectedAddons,
     },
   };
+}
+
+/**
+ * Audit #2 B3 (D1): allocate ONE fixed-amount promo discount across the
+ * suites of a group order, penny-exact, proportional to each suite's
+ * adjusted gross. No suite's share may exceed its own cap
+ * (adjustedGross - MIN_NIGHTLY_CENTS, mirroring evaluatePromoCode), so a
+ * small suite in a skewed group clamps and the remainder redistributes
+ * to the other suites. SUM(result) === min(discountValueCents, SUM(caps)).
+ */
+export function allocateFixedPromoDiscountCents(params: {
+  discountValueCents: number;
+  suiteAdjustedGrossCents: number[];
+}): number[] {
+  const grosses = params.suiteAdjustedGrossCents.map((g) =>
+    Math.max(0, Math.round(g))
+  );
+  const caps = grosses.map((g) => Math.max(0, g - MIN_NIGHTLY_CENTS));
+  const totalCap = caps.reduce((sum, c) => sum + c, 0);
+  let remaining = Math.min(
+    Math.max(0, Math.round(params.discountValueCents)),
+    totalCap
+  );
+
+  const allocations = grosses.map(() => 0);
+  let open = grosses
+    .map((gross, index) => ({ index, gross }))
+    .filter(({ index }) => caps[index] > 0);
+
+  // Capped proportional allocation: allocate among open suites, clamp any
+  // suite over its cap, redistribute the excess among the rest. Each pass
+  // either finishes or closes at least one suite, so this terminates.
+  while (remaining > 0 && open.length > 0) {
+    const shares = allocateGroupPaymentCents(
+      open.map(({ index, gross }) => ({ id: String(index), dueCents: gross })),
+      remaining
+    );
+    let redistributed = 0;
+    const stillOpen: typeof open = [];
+    for (const [i, { index }] of open.entries()) {
+      const room = caps[index] - allocations[index];
+      const share = shares[i].allocatedCents;
+      if (share >= room) {
+        allocations[index] += room;
+        redistributed += share - room;
+      } else {
+        allocations[index] += share;
+        stillOpen.push(open[i]);
+      }
+    }
+    if (redistributed === 0) break;
+    remaining = redistributed;
+    open = stillOpen;
+  }
+
+  return allocations;
+}
+
+export type GroupSuitePricingParams = Parameters<
+  typeof calculateDynamicStayPricing
+>[0];
+
+/**
+ * Audit #2 B3 (D1): price every suite of a group order with promo
+ * semantics applied once per order. Percentage promos price per suite as
+ * before (sum is the same percentage of the group gross); fixed-amount
+ * promos compute one discount and allocate it penny-exact across suites.
+ * Group quote and group charge both call this so their math cannot drift.
+ */
+export function calculateGroupStayPricing(
+  suites: GroupSuitePricingParams[]
+): Array<ReturnType<typeof calculateDynamicStayPricing>> {
+  const firstPass = suites.map((params) =>
+    calculateDynamicStayPricing(params)
+  );
+
+  const promoRecord = suites[0]?.promoRecord ?? null;
+  const promoApplied = firstPass.some((r) => r.dynamic.promoCode);
+  if (
+    !promoRecord ||
+    promoRecord.discount_type === "percent" ||
+    !promoApplied ||
+    suites.length < 2
+  ) {
+    return firstPass;
+  }
+
+  const allocations = allocateFixedPromoDiscountCents({
+    discountValueCents: promoRecord.discount_value,
+    suiteAdjustedGrossCents: firstPass.map(
+      (r) => r.dynamic.adjustedGrossCents
+    ),
+  });
+
+  return suites.map((params, index) =>
+    calculateDynamicStayPricing({
+      ...params,
+      promoDiscountOverrideCents: allocations[index],
+    })
+  );
 }

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/utils/supabase/admin";
-import { incrementPromoCodeUsage } from "@/lib/services/revenueService";
+import { claimPromoCodeUsage } from "@/lib/services/revenueService";
 import { sendBookingConfirmationEmail } from "@/lib/services/emailService";
 import { logger } from "@/lib/logger";
 
@@ -160,8 +160,42 @@ export async function recomputeBookingRollup(bookingId: string) {
     }
 
     if (claimedConfirmation) {
-      if (booking.promo_code) {
-        await incrementPromoCodeUsage(String(booking.promo_code));
+      // Audit #2 B3: charge routes claim the promo slot before capture and
+      // stamp promo_claimed_at, so the ledger only counts bookings that
+      // confirmed without a claim (checkout-link, legacy). The marker
+      // update is the atomic gate; group bookings count once via the
+      // group's first booking only.
+      if (booking.promo_code && !booking.promo_claimed_at) {
+        let shouldClaim = true;
+        if (booking.booking_group_id) {
+          const { data: siblings } = await admin
+            .from("bookings")
+            .select("id")
+            .eq("booking_group_id", booking.booking_group_id);
+          const siblingIds = (siblings ?? []).map((s) => String(s.id)).sort();
+          shouldClaim = siblingIds[0] === String(booking.id);
+        }
+        if (shouldClaim) {
+          const { data: marked, error: markErr } = await admin
+            .from("bookings")
+            .update({ promo_claimed_at: new Date().toISOString() })
+            .eq("id", bookingId)
+            .is("promo_claimed_at", null)
+            .select("id")
+            .maybeSingle();
+          if (!markErr && marked) {
+            try {
+              await claimPromoCodeUsage(String(booking.promo_code));
+            } catch (claimErr) {
+              // Booking already confirmed with the discount; a failed
+              // count is logged, never blocks confirmation.
+              logger.warn("Ledger promo claim failed after confirmation", {
+                bookingId,
+                error: claimErr,
+              });
+            }
+          }
+        }
       }
       await sendBookingConfirmationEmail(bookingId);
     }

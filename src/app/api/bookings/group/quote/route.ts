@@ -12,7 +12,7 @@ import {
   loadActiveRevenueConfig,
   lookupPromoCode,
 } from "@/lib/services/revenueService";
-import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
+import { calculateGroupStayPricing } from "@/lib/services/revenueUtils";
 import {
   MAX_GROUP_SUITES,
   validateGroupRoomIds,
@@ -91,26 +91,14 @@ export async function POST(request: NextRequest) {
       ])
     );
 
-    const suiteQuotes = await Promise.all(
+    // Gather room + availability per suite first; pricing runs once via
+    // calculateGroupStayPricing so a fixed-amount promo applies once per
+    // group order (audit #2 B3) with math identical to group charge.
+    const suiteChecks = await Promise.all(
       validatedIds.roomIds.map(async (roomId) => {
         const room = roomMap.get(roomId);
         if (!room) {
-          return {
-            roomId,
-            name: "Unknown Suite",
-            category: "",
-            image_url: "",
-            available: false,
-            conflictMessage: "Suite not found.",
-            nightlyRateCents: 0,
-            subtotalCents: 0,
-            taxCents: 0,
-            feeCents: 0,
-            discountCents: 0,
-            totalCents: 0,
-            chargeNowCents: 0,
-            depositCents: 0,
-          };
+          return { roomId, room: null, available: false, conflictMessage: "Suite not found." };
         }
 
         const maxNights = Math.max(1, Number(room.max_nights ?? 60) || 60);
@@ -140,18 +128,51 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        const { pricing, dynamic } = calculateDynamicStayPricing({
-          baseNightlyDollars: Number(room.price_per_night),
-          roomId,
-          checkIn,
-          nights: dateCheck.nights,
-          paymentPlan,
-          ratePlan,
-          settings,
-          rateRules: revenueConfig.rateRules,
-          inputPromoCode: promoCode,
-          promoRecord,
-        });
+        return { roomId, room, available, conflictMessage };
+      })
+    );
+
+    const foundChecks = suiteChecks.filter((c) => c.room !== null);
+    const groupPricing = calculateGroupStayPricing(
+      foundChecks.map((c) => ({
+        baseNightlyDollars: Number(c.room!.price_per_night),
+        roomId: c.roomId,
+        checkIn,
+        nights: dateCheck.nights,
+        paymentPlan,
+        ratePlan,
+        settings,
+        rateRules: revenueConfig.rateRules,
+        inputPromoCode: promoCode,
+        promoRecord,
+      }))
+    );
+    const pricingByRoomId = new Map(
+      foundChecks.map((c, i) => [c.roomId, groupPricing[i]])
+    );
+
+    const suiteQuotes = suiteChecks.map((check) => {
+        const { roomId, room, available, conflictMessage } = check;
+        if (!room) {
+          return {
+            roomId,
+            name: "Unknown Suite",
+            category: "",
+            image_url: "",
+            available: false,
+            conflictMessage: "Suite not found.",
+            nightlyRateCents: 0,
+            subtotalCents: 0,
+            taxCents: 0,
+            feeCents: 0,
+            discountCents: 0,
+            totalCents: 0,
+            chargeNowCents: 0,
+            depositCents: 0,
+          };
+        }
+
+        const { pricing, dynamic } = pricingByRoomId.get(roomId)!;
 
         return {
           roomId,
@@ -172,8 +193,7 @@ export async function POST(request: NextRequest) {
           chargeNowCents: pricing.chargeNowCents,
           depositCents: pricing.depositCents,
         };
-      })
-    );
+      });
 
     const allAvailable = suiteQuotes.every((s) => s.available);
     const groupTotalCents = suiteQuotes.reduce((s, q) => s + q.totalCents, 0);

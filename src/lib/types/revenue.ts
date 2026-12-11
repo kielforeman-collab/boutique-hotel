@@ -78,6 +78,8 @@ export interface DynamicPricingSummary {
   nightlyRates: NightlyRateDetail[];
   appliedRateRules: string[];
   accommodationGrossCents: number;
+  /** Gross after rate-plan adjustment, before promo (audit #2 B3 group allocation base). */
+  adjustedGrossCents: number;
   ratePlan?: "flexible" | "non_refundable" | "breakfast_included";
   ratePlanLabel?: string;
   ratePlanAdjustmentCents?: number;

@@ -27,8 +27,10 @@ import {
   validateSuiteOccupancy,
 } from "@/lib/services/guestBookingUtils";
 import {
+  claimPromoCodeUsage,
   loadActiveRevenueConfig,
   lookupPromoCode,
+  releasePromoCodeUsage,
 } from "@/lib/services/revenueService";
 import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
 import {
@@ -39,6 +41,7 @@ import {
 import { evaluateGiftVoucherApplication } from "@/lib/services/voucherUtils";
 import {
   resolveChargeIdempotency,
+  resolvePromoClaimRelease,
   resolveVoucherLedgerFailure,
 } from "@/lib/services/paymentUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
@@ -74,6 +77,8 @@ export async function POST(request: NextRequest) {
   let createdBookingId: string | null = null;
   let createdPaymentRowId: string | null = null;
   let redeemedVoucherCents = 0;
+  // Audit #2 B3: promo slot claimed before capture; released on failure.
+  let claimedPromoId: string | null = null;
 
   try {
     const body = await request.json();
@@ -365,6 +370,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Audit #2 B3: claim the promo slot atomically BEFORE the booking
+    // hold/capture, gating on the RPC boolean. Cap exhaustion is a 409,
+    // not a silently undiscounted charge. Released in the catch block
+    // (and the voucher-ledger early return) on any failure.
+    if (dynamic.promoCode) {
+      const claim = await claimPromoCodeUsage(dynamic.promoCode);
+      if (!claim.claimed) {
+        return NextResponse.json(
+          { error: "This promo code has reached its usage limit." },
+          { status: 409 }
+        );
+      }
+      claimedPromoId = claim.promoId;
+    }
+    const promoClaimedAt = claimedPromoId ? new Date().toISOString() : null;
+
     const holdExpiresAt = new Date(
       Date.now() + config.settings.hold_ttl_minutes * 60 * 1000
     ).toISOString();
@@ -413,6 +434,7 @@ export async function POST(request: NextRequest) {
         rate_plan: dynamic.ratePlan ?? "flexible",
         rate_plan_label: dynamic.ratePlanLabel ?? "Best Flexible Rate",
         promo_code: dynamic.promoCode,
+        promo_claimed_at: promoClaimedAt,
         discount_cents: dynamic.discountCents,
         addons_cents: dynamic.addonsCents,
         selected_addons: dynamic.selectedAddons,
@@ -425,6 +447,11 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (bookingError || !booking) {
+      // Hold never landed and no money moved — release the promo slot.
+      if (claimedPromoId) {
+        await releasePromoCodeUsage(claimedPromoId);
+        claimedPromoId = null;
+      }
       if (bookingError?.code === "23P01") {
         return NextResponse.json(
           {
@@ -512,6 +539,11 @@ export async function POST(request: NextRequest) {
           })
           .eq("id", booking.id);
         createdBookingId = null;
+        // Audit #2 B3: booking failed before capture — release promo slot.
+        if (claimedPromoId) {
+          await releasePromoCodeUsage(claimedPromoId);
+          claimedPromoId = null;
+        }
         return NextResponse.json(
           {
             error:
@@ -694,6 +726,17 @@ export async function POST(request: NextRequest) {
       cardLast4: sqPayment.cardDetails?.card?.last4 ?? null,
     });
   } catch (err) {
+    // Audit #2 B3: any failure here means the discounted stay did not
+    // confirm — release the promo slot claimed before capture.
+    if (
+      resolvePromoClaimRelease({
+        claimed: Boolean(claimedPromoId),
+        outcome: "failed",
+      }) === "release"
+    ) {
+      await releasePromoCodeUsage(claimedPromoId);
+      claimedPromoId = null;
+    }
     // Release the room hold and restore any redeemed gift voucher immediately on payment decline/failure
     let voucherRestoreFailed = false;
     if (createdPaymentRowId || createdBookingId) {
