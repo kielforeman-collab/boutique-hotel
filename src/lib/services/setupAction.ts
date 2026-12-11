@@ -307,7 +307,9 @@ export async function runMigrationFromGui(databaseUrl: string) {
     };
   } finally {
     if (pgClient) {
-      await pgClient.end().catch(() => {});
+      await pgClient.end().catch((err: unknown) => {
+        console.warn("Setup migration connection close failed:", err);
+      });
     }
   }
 }

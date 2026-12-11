@@ -566,7 +566,9 @@ export async function deleteAdminRoomImage(input: {
       await admin.storage
         .from("room-images")
         .remove([storagePath])
-        .catch(() => {});
+        .catch((err: unknown) => {
+          console.warn("Room image storage cleanup failed:", err);
+        });
     }
 
     // If cover was deleted, promote the next available image
@@ -638,7 +640,9 @@ export async function deleteAdminRoom(roomId: string) {
       await admin.storage
         .from("room-images")
         .remove(storagePaths)
-        .catch(() => {});
+        .catch((err: unknown) => {
+          console.warn("Room images storage cleanup failed:", err);
+        });
     }
 
     revalidateRoomViews(roomId);

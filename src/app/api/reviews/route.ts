@@ -3,6 +3,7 @@ import { createClient } from "@/utils/supabase/server";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { verifyGuestBookingToken } from "@/lib/guestToken";
 import { checkRateLimit } from "@/lib/security";
+import { isVerifiedStayReview } from "@/lib/services/reviewUtils";
 import {
   CreateSuiteReviewSchema,
   type SuiteReviewRecord,
@@ -22,7 +23,7 @@ function normalizeReview(raw: Record<string, unknown>): SuiteReviewRecord {
     title: String(raw.title ?? ""),
     comment: String(raw.comment ?? ""),
     stay_date: String(raw.stay_date ?? ""),
-    is_verified: Boolean(raw.is_verified ?? true),
+    is_verified: Boolean(raw.is_verified ?? false),
     is_published: Boolean(raw.is_published ?? true),
     owner_reply: String(raw.owner_reply ?? ""),
     owner_replied_at: raw.owner_replied_at
@@ -202,7 +203,7 @@ export async function POST(request: NextRequest) {
 
     if (existing) {
       return NextResponse.json(
-        { error: "A verified review has already been submitted for this stay." },
+        { error: "A review has already been submitted for this stay." },
         { status: 409 }
       );
     }
@@ -224,7 +225,7 @@ export async function POST(request: NextRequest) {
         title,
         comment,
         stay_date: stayDate,
-        is_verified: true,
+        is_verified: isVerifiedStayReview(bookingStatus),
         is_published: true,
         owner_reply: "",
         owner_replied_at: null,
