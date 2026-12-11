@@ -3,6 +3,7 @@ import "server-only";
 import crypto from "node:crypto";
 import { isLocalDevMode } from "@/lib/localDevMode";
 import { normalizeGuestEmail } from "@/lib/services/guestBookingUtils";
+import { logger } from "@/lib/logger";
 
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -22,9 +23,7 @@ function getGuestTokenSecret(): Buffer {
   if (serviceKey) {
     if (!warnedServiceKeyFallback) {
       warnedServiceKeyFallback = true;
-      console.warn(
-        "GUEST_TOKEN_SECRET is not set; temporarily deriving guest token HMAC key from SUPABASE_SERVICE_ROLE_KEY. Set an independent 32-byte GUEST_TOKEN_SECRET in production."
-      );
+      logger.warn("GUEST_TOKEN_SECRET is not set; temporarily deriving guest token HMAC key from SUPABASE_SERVICE_ROLE_KEY. Set an independent 32-byte GUEST_TOKEN_SECRET in production.");
     }
     return crypto
       .createHash("sha256")

@@ -15,6 +15,7 @@ import {
   notifyCleanerRoomNeedsCleaning,
   sendDailyHousekeepingDigest,
 } from "@/lib/services/cleanerNotificationService";
+import { logger } from "@/lib/logger";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -87,7 +88,7 @@ export async function updateRoomHousekeeping(input: unknown) {
           cleanerAlertStatus = alertRes.status;
         }
       } catch (alertErr) {
-        console.warn("Cleaner notification skipped:", alertErr);
+        logger.warn("Cleaner notification skipped", { error: alertErr });
       }
     }
 

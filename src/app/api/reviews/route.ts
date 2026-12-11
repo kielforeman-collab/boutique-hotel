@@ -8,6 +8,7 @@ import {
   CreateSuiteReviewSchema,
   type SuiteReviewRecord,
 } from "@/lib/types/reviews";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -235,7 +236,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error || !created) {
-      console.error("Suite review insert error:", error?.message);
+      logger.error("Suite review insert error", { error: error?.message });
       return NextResponse.json(
         { error: "Could not save your review. Please try again shortly." },
         { status: 500 }
@@ -247,7 +248,7 @@ export async function POST(request: NextRequest) {
       review: normalizeReview(created as Record<string, unknown>),
     });
   } catch (err) {
-    console.error("Suite review route error:", err);
+    logger.error("Suite review route error", { error: err });
     return NextResponse.json(
       { error: "Failed to submit review. Please try again shortly." },
       { status: 500 }

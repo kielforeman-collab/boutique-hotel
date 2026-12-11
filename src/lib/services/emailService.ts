@@ -15,6 +15,7 @@ import {
 } from "@/lib/services/emailUtils";
 import type { PricingLineItem } from "@/lib/types/payments";
 import type { EmailTemplateKey } from "@/lib/types/operations";
+import { logger } from "@/lib/logger";
 
 function resolveBaseOrigin(webhookUrl?: string): string {
   const envOrigin = process.env.NEXT_PUBLIC_SITE_URL?.trim();
@@ -120,7 +121,7 @@ export async function dispatchTransactionalEmail(params: {
       html_body: null,
     });
   } catch (logErr) {
-    console.warn("email_logs insert skipped (pre-migration DB):", logErr);
+    logger.warn("email_logs insert skipped (pre-migration DB)", { error: logErr });
   }
 
   return {
@@ -248,7 +249,7 @@ export async function sendBookingConfirmationEmail(
       text: rendered.text,
     });
   } catch (err) {
-    console.warn("sendBookingConfirmationEmail failed:", err);
+    logger.warn("sendBookingConfirmationEmail failed", { error: err });
     return {
       success: false,
       status: "failed" as const,
@@ -283,7 +284,7 @@ export async function sendBookingCancellationEmail(
       text: rendered.text,
     });
   } catch (err) {
-    console.warn("sendBookingCancellationEmail failed:", err);
+    logger.warn("sendBookingCancellationEmail failed", { error: err });
     return null;
   }
 }
@@ -309,7 +310,7 @@ export async function sendPreArrivalEmail(bookingId: string) {
       text: rendered.text,
     });
   } catch (err) {
-    console.warn("sendPreArrivalEmail failed:", err);
+    logger.warn("sendPreArrivalEmail failed", { error: err });
     return {
       success: false,
       status: "failed" as const,

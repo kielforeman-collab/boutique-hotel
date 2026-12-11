@@ -36,6 +36,7 @@ import {
   validateGroupRoomIds,
 } from "@/lib/services/groupBookingUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -300,7 +301,7 @@ export async function POST(request: NextRequest) {
             { status: 409 }
           );
         }
-        console.error("create_group_booking_holds RPC error:", rpcErr.message);
+        logger.error("create_group_booking_holds RPC error", { error: rpcErr.message });
         return NextResponse.json(
           { error: "Could not reserve group suite holds. Please try again." },
           { status: 500 }
@@ -509,7 +510,7 @@ export async function POST(request: NextRequest) {
     }
 
     const formatted = formatSquareError(err);
-    console.error("Group charge API error:", formatted, err);
+    logger.error("Group charge API error", { detail: formatted, error: err });
     return NextResponse.json(
       { error: formatted.message, code: formatted.code },
       { status: formatted.statusCode }

@@ -10,6 +10,7 @@ import {
   fallbackConfirmationCode,
   normalizeGuestEmail,
 } from "@/lib/services/guestBookingUtils";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -88,7 +89,7 @@ export async function POST(request: NextRequest) {
     ]);
 
     if (byCodeRes.error) {
-      console.error("Booking lookup by code error:", byCodeRes.error.message);
+      logger.error("Booking lookup by code error", { error: byCodeRes.error.message });
       return NextResponse.json(
         { error: "Unable to look up reservation right now." },
         { status: 500 }
@@ -108,7 +109,7 @@ export async function POST(request: NextRequest) {
         .limit(50);
 
       if (byEmailErr) {
-        console.error("Booking lookup by email error:", byEmailErr.message);
+        logger.error("Booking lookup by email error", { error: byEmailErr.message });
         return NextResponse.json(
           { error: "Unable to look up reservation right now." },
           { status: 500 }
@@ -280,7 +281,7 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (err) {
-    console.error("Guest booking lookup error:", err);
+    logger.error("Guest booking lookup error", { error: err });
     return NextResponse.json(
       { error: "Unable to look up reservation right now." },
       { status: 500 }

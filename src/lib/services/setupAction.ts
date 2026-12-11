@@ -25,6 +25,7 @@ import {
   type SecretHints,
   type SquareEnvironmentMode,
 } from "@/lib/types/payments";
+import { logger } from "@/lib/logger";
 
 const REQUIRED_WEBHOOK_EVENTS = [
   "payment.updated",
@@ -308,7 +309,7 @@ export async function runMigrationFromGui(databaseUrl: string) {
   } finally {
     if (pgClient) {
       await pgClient.end().catch((err: unknown) => {
-        console.warn("Setup migration connection close failed:", err);
+        logger.warn("Setup migration connection close failed", { error: err });
       });
     }
   }

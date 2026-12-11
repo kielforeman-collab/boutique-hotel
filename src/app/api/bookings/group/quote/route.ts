@@ -19,6 +19,7 @@ import {
 } from "@/lib/services/groupBookingUtils";
 import { RATE_PLAN_CATALOG, normalizeRatePlan } from "@/lib/services/ratePlanUtils";
 import type { PaymentPlan } from "@/lib/types/payments";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
     ]);
 
     if (roomsRes.error) {
-      console.error("Group quote rooms error:", roomsRes.error.message);
+      logger.error("Group quote rooms error", { error: roomsRes.error.message });
       return NextResponse.json(
         { error: "Unable to load selected suites." },
         { status: 500 }
@@ -211,7 +212,7 @@ export async function POST(request: NextRequest) {
       square: extractActiveSquarePublicConfig(settings),
     });
   } catch (err) {
-    console.error("Group quote API error:", err);
+    logger.error("Group quote API error", { error: err });
     return NextResponse.json(
       { error: "Unable to calculate group reservation quote." },
       { status: 500 }

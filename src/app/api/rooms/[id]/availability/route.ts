@@ -26,6 +26,7 @@ import {
 } from "@/lib/services/ratePlanUtils";
 import type { PaymentPlan } from "@/lib/types/payments";
 import type { DynamicPricingSummary } from "@/lib/types/revenue";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -212,7 +213,7 @@ export async function GET(
       square: squareConfig,
     });
   } catch (err) {
-    console.error("Availability API error:", err);
+    logger.error("Availability API error", { error: err });
     return NextResponse.json(
       { error: "Unable to check suite availability right now." },
       { status: 500 }

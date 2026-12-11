@@ -14,6 +14,7 @@ import {
   verifyChannelApiBearer,
 } from "@/lib/services/channelService";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -95,7 +96,7 @@ export async function GET(request: NextRequest) {
       })),
     });
   } catch (err) {
-    console.error("Channel API list bookings error:", err);
+    logger.error("Channel API list bookings error", { error: err });
     return NextResponse.json(
       { error: "Failed to list bookings." },
       { status: 500 }
@@ -286,7 +287,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ booking }, { status: 201 });
   } catch (err) {
-    console.error("Channel API ingest booking error:", err);
+    logger.error("Channel API ingest booking error", { error: err });
     return NextResponse.json(
       { error: "Failed to ingest OTA booking." },
       { status: 500 }

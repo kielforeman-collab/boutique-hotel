@@ -23,6 +23,7 @@ import {
   type SearchableSuiteResult,
   type SuiteSortOption,
 } from "@/lib/services/searchUtils";
+import { logger } from "@/lib/logger";
 
 interface SearchApiResponse {
   currency: string;
@@ -95,7 +96,7 @@ function RoomsCatalogContent() {
       })
       .catch((err) => {
         if (!active) return;
-        console.error("Room search error:", err);
+        logger.error("Room search error", { error: err });
         setError("Unable to load our suite collection at this moment.");
         setFetchedKey(queryKey);
       });

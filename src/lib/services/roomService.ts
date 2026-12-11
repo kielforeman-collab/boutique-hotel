@@ -4,6 +4,7 @@
  */
 
 import type { SuiteRecord } from "@/lib/types/rooms";
+import { logger } from "@/lib/logger";
 
 export const getAllRooms = async (options?: {
   includeDrafts?: boolean;
@@ -24,7 +25,7 @@ export const getRoomById = async (id: string): Promise<SuiteRecord | null> => {
     const json = await res.json();
     return (json.room ?? null) as SuiteRecord | null;
   } catch (error) {
-    console.error("Error fetching room details:", error);
+    logger.error("Error fetching room details", { error: error });
     return null;
   }
 };

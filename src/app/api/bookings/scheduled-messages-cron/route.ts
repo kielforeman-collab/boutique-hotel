@@ -10,6 +10,7 @@ import {
   renderMessageTemplate,
   type MessageTemplateRecord,
 } from "@/lib/services/messagingUtils";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -208,7 +209,7 @@ async function handleScheduledMessagesCron(request: NextRequest) {
       skippedCount,
     });
   } catch (err) {
-    console.error("Scheduled messages cron error:", err);
+    logger.error("Scheduled messages cron error", { error: err });
     return NextResponse.json(
       { error: "Scheduled messages cron failed." },
       { status: 500 }

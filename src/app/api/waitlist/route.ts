@@ -4,6 +4,7 @@ import { checkRateLimit } from "@/lib/security";
 import { CreateWaitlistSchema } from "@/lib/types/operations";
 import { parseAndValidateStayDates } from "@/lib/services/pricing";
 import { normalizeWaitlistEmail } from "@/lib/services/waitlistUtils";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -100,7 +101,7 @@ export async function POST(request: NextRequest) {
           alreadySubscribed: true,
         });
       }
-      console.error("Waitlist insert error:", error.message);
+      logger.error("Waitlist insert error", { error: error.message });
       return NextResponse.json(
         { error: "Could not join the waitlist right now. Please try again." },
         { status: 500 }
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
       id: created?.id,
     });
   } catch (err) {
-    console.error("Waitlist API route error:", err);
+    logger.error("Waitlist API route error", { error: err });
     return NextResponse.json(
       { error: "Could not join the waitlist right now. Please try again." },
       { status: 500 }

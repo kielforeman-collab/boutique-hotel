@@ -56,6 +56,7 @@ import {
   type SuiteRecord,
 } from "@/lib/types/rooms";
 import dynamic from "next/dynamic";
+import { logger } from "@/lib/logger";
 
 const SuiteGalleryLightbox = dynamic(
   () => import("@/components/rooms/SuiteGalleryLightbox"),
@@ -131,7 +132,7 @@ export default function RoomDetailsPage() {
         const data = await getRoomById(params.id as string);
         setRoom(data);
       } catch (err) {
-        console.error("Error fetching room:", err);
+        logger.error("Error fetching room", { error: err });
       } finally {
         setLoading(false);
       }

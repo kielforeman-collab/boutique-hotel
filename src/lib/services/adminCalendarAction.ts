@@ -22,6 +22,7 @@ import {
   DIRECT_WEB_SOURCE_ID,
   type BookingLifecycleStatus,
 } from "@/lib/types/pms";
+import { logger } from "@/lib/logger";
 
 async function requireAdmin() {
   const supabase = await createClient();
@@ -271,7 +272,7 @@ export async function transitionBookingStatus(input: unknown) {
           reason: "checkout",
         });
       } catch (alertErr) {
-        console.warn("Checkout cleaner notification skipped:", alertErr);
+        logger.warn("Checkout cleaner notification skipped", { error: alertErr });
       }
       revalidatePath("/admin/housekeeping");
     }
@@ -292,7 +293,7 @@ export async function transitionBookingStatus(input: unknown) {
           freedCheckOut: String(booking.check_out).slice(0, 10),
         });
       } catch (wlErr) {
-        console.warn("Waitlist transition trigger skipped:", wlErr);
+        logger.warn("Waitlist transition trigger skipped", { error: wlErr });
       }
       revalidatePath("/admin/inquiries");
     }

@@ -6,6 +6,7 @@ import { verifyChannelApiBearer } from "@/lib/services/channelService";
 import { addIsoDays } from "@/lib/services/calendarUtils";
 import { normalizeRoomRecord, sqftToSqm } from "@/lib/services/roomUtils";
 import { AMENITY_MAP } from "@/lib/types/rooms";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -143,7 +144,7 @@ export async function GET(request: NextRequest) {
       suites,
     });
   } catch (err) {
-    console.error("Channel API availability error:", err);
+    logger.error("Channel API availability error", { error: err });
     return NextResponse.json(
       { error: "Failed to load availability." },
       { status: 500 }

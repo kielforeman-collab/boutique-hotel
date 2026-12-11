@@ -26,6 +26,7 @@ import {
 } from "@/lib/services/revenueService";
 import { calculateDynamicStayPricing } from "@/lib/services/revenueUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -321,7 +322,7 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
-      console.error("Square checkout-link booking hold error:", bookingError?.message);
+      logger.error("Square checkout-link booking hold error", { error: bookingError?.message });
       return NextResponse.json(
         { error: "Could not reserve room hold. Please try again." },
         { status: 500 }
@@ -438,7 +439,7 @@ export async function POST(request: NextRequest) {
     }
 
     const formatted = formatSquareError(err);
-    console.error("Square checkout-link error:", formatted, err);
+    logger.error("Square checkout-link error", { detail: formatted, error: err });
     return NextResponse.json(
       { error: formatted.message, code: formatted.code },
       { status: formatted.statusCode }

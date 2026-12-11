@@ -5,6 +5,7 @@ import { checkRateLimit } from "@/lib/security";
 import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { dispatchTransactionalEmail } from "@/lib/services/emailService";
 import { escapeEmailHtml } from "@/lib/services/emailUtils";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -68,7 +69,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error) {
-      console.error("Guest inquiry insert error:", error.message);
+      logger.error("Guest inquiry insert error", { error: error.message });
       return NextResponse.json(
         { error: "Could not save your inquiry. Please try again shortly." },
         { status: 500 }
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, id: data?.id });
   } catch (err) {
-    console.error("Guest inquiry route error:", err);
+    logger.error("Guest inquiry route error", { error: err });
     return NextResponse.json(
       { error: "Failed to submit inquiry. Please try again shortly." },
       { status: 500 }

@@ -11,6 +11,7 @@ import {
 import { checkRateLimit, getTrustedOrigin } from "@/lib/security";
 import { verifyGuestBookingToken } from "@/lib/guestToken";
 import { splitInclusiveTotalCents } from "@/lib/services/pricing";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -249,7 +250,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (err) {
     const formatted = formatSquareError(err);
-    console.error("Square balance-link error:", formatted, err);
+    logger.error("Square balance-link error", { detail: formatted, error: err });
     return NextResponse.json(
       { error: formatted.message, code: formatted.code },
       { status: formatted.statusCode }

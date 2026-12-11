@@ -3,6 +3,7 @@ import "server-only";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { incrementPromoCodeUsage } from "@/lib/services/revenueService";
 import { sendBookingConfirmationEmail } from "@/lib/services/emailService";
+import { logger } from "@/lib/logger";
 
 let lastHoldExpiryRunMs = 0;
 
@@ -36,7 +37,7 @@ export async function expireStaleBookingHolds(options?: {
         .lt("expires_at", new Date().toISOString());
     }
   } catch (err) {
-    console.warn("expireStaleBookingHolds skipped:", err);
+    logger.warn("expireStaleBookingHolds skipped", { error: err });
   }
 }
 

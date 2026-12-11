@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { verifyCronSyncBearer } from "@/lib/services/channelService";
 import { sendDailyHousekeepingDigest } from "@/lib/services/cleanerNotificationService";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ async function handleDigest(request: NextRequest) {
     const result = await sendDailyHousekeepingDigest();
     return NextResponse.json(result);
   } catch (err) {
-    console.error("Daily housekeeping digest cron error:", err);
+    logger.error("Daily housekeeping digest cron error", { error: err });
     return NextResponse.json(
       { error: "Daily housekeeping digest failed." },
       { status: 500 }

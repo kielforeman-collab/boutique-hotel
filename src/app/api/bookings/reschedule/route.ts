@@ -19,6 +19,7 @@ import { sendBookingConfirmationEmail } from "@/lib/services/emailService";
 import { issueSquareRefundsForAmount } from "@/lib/services/squareRefundService";
 import { restoreVoucherPaymentsForBooking } from "@/lib/services/voucherService";
 import type { SelectedAddonSnapshot } from "@/lib/types/revenue";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -291,7 +292,7 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
-      console.error("Reschedule booking update error:", updateErr.message);
+      logger.error("Reschedule booking update error", { error: updateErr.message });
       return NextResponse.json(
         { error: "Could not reschedule reservation. Please try again." },
         { status: 500 }
@@ -338,10 +339,7 @@ export async function POST(request: NextRequest) {
         }
         pendingCreditCents = Math.max(0, creditDueCents - refundedCreditCents);
       } catch (refundErr) {
-        console.error(
-          "Reschedule overpayment auto-refund failed; front desk follow-up needed:",
-          refundErr
-        );
+        logger.error("Reschedule overpayment auto-refund failed; front desk follow-up needed", { error: refundErr });
       }
     }
 
@@ -369,7 +367,7 @@ export async function POST(request: NextRequest) {
       pendingCreditCents,
     });
   } catch (err) {
-    console.error("Reschedule booking route error:", err);
+    logger.error("Reschedule booking route error", { error: err });
     return NextResponse.json(
       { error: "Unable to reschedule reservation. Please try again shortly." },
       { status: 500 }

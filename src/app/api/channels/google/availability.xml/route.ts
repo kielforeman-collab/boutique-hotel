@@ -4,6 +4,7 @@ import { getPublicHotelSettings } from "@/lib/services/settingsService";
 import { getSuiteBlockedRanges } from "@/lib/services/availabilityService";
 import { buildGoogleAvailabilityXml } from "@/lib/services/channelUtils";
 import { addIsoDays } from "@/lib/services/calendarUtils";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (err) {
-    console.error("Google availability XML error:", err);
+    logger.error("Google availability XML error", { error: err });
     return NextResponse.json(
       { error: "Failed to build Google Hotel Center ARI XML." },
       { status: 500 }

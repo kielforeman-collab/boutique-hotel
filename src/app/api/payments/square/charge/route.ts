@@ -39,6 +39,7 @@ import {
 import { evaluateGiftVoucherApplication } from "@/lib/services/voucherUtils";
 import { resolveChargeIdempotency } from "@/lib/services/paymentUtils";
 import { DIRECT_WEB_SOURCE_ID } from "@/lib/types/pms";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -430,7 +431,7 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
-      console.error("Square charge booking hold error:", bookingError?.message);
+      logger.error("Square charge booking hold error", { error: bookingError?.message });
       return NextResponse.json(
         { error: "Could not create reservation hold. Please try again." },
         { status: 500 }
@@ -663,7 +664,7 @@ export async function POST(request: NextRequest) {
             .eq("booking_id", createdBookingId)
             .eq("method", "gift_voucher");
         } catch (restoreErr) {
-          console.error("Failed to restore gift voucher on payment decline:", restoreErr);
+          logger.error("Failed to restore gift voucher on payment decline", { error: restoreErr });
         }
       }
       if (createdPaymentRowId) {
@@ -689,7 +690,7 @@ export async function POST(request: NextRequest) {
     }
 
     const formatted = formatSquareError(err);
-    console.error("Square charge error:", formatted, err);
+    logger.error("Square charge error", { detail: formatted, error: err });
     return NextResponse.json(
       { error: formatted.message, code: formatted.code },
       { status: formatted.statusCode }

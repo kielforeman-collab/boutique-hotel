@@ -11,6 +11,7 @@ import type {
   RateRuleType,
   StayAddonRecord,
 } from "@/lib/types/revenue";
+import { logger } from "@/lib/logger";
 
 export const REVENUE_CONFIG_CACHE_TAG = "revenue-config";
 
@@ -162,6 +163,6 @@ export async function incrementPromoCodeUsage(code?: string | null) {
       .update({ times_used: promo.times_used + 1 })
       .eq("id", promo.id);
   } catch (err) {
-    console.warn("incrementPromoCodeUsage skipped:", err);
+    logger.warn("incrementPromoCodeUsage skipped", { error: err });
   }
 }

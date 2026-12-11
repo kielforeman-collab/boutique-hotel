@@ -11,6 +11,7 @@ import {
   type SquareEnvironmentMode,
 } from "@/lib/types/payments";
 import { z } from "zod";
+import { logger } from "@/lib/logger";
 
 export const HOTEL_SETTINGS_CACHE_TAG = "hotel-settings";
 
@@ -182,16 +183,13 @@ async function fetchPublicHotelSettingsUncached(): Promise<PublicHotelSettings> 
       .maybeSingle();
 
     if (error) {
-      console.warn(
-        "hotel_settings table unavailable, using defaults:",
-        error.message
-      );
+      logger.warn("hotel_settings table unavailable, using defaults", { error: error.message });
       return DEFAULT_HOTEL_SETTINGS;
     }
 
     return normalizeSettingsRow(data as Record<string, unknown> | null);
   } catch (err) {
-    console.warn("Unable to load hotel_settings, using defaults:", err);
+    logger.warn("Unable to load hotel_settings, using defaults", { error: err });
     return DEFAULT_HOTEL_SETTINGS;
   }
 }
@@ -246,7 +244,7 @@ export async function readVaultSecret(
   });
 
   if (error) {
-    console.error(`Vault read error for ${key}:`, error.message);
+    logger.error(`Vault read error for ${key}`, { error: error.message });
     return null;
   }
 
